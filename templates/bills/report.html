@@ -18,6 +18,29 @@
 
 {% block content %}
 <div class="space-y-6">
+  <!-- Step Guidance Hero Card -->
+  <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+    <div>
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-mint-100 text-forest mb-1.5">
+        Step 4 of 4 · PDF Profit Statement
+      </span>
+      <h2 class="text-lg font-bold text-heading">
+        {% if selected_pdf %}Statement for {{ selected_pdf.original_filename }}{% else %}Consolidated Batch Profit Statement{% endif %}
+      </h2>
+      <p class="text-xs sm:text-sm text-muted mt-0.5">
+        Review final itemized profits, margin percentages, and tax summaries. Ready for Excel export.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm">
+        &larr; Edit Costs (CP)
+      </a>
+      <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-1.5 shadow">
+        Download Excel (.xlsx) &darr;
+      </a>
+    </div>
+  </div>
+
   {% if person_info %}
   <!-- Person / Customer Summary Card -->
   <div class="bg-mint-50 border border-mint-200 rounded-[16px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -373,6 +396,31 @@
       </div>
     </article>
     {% endfor %}
+  </div>
+
+  <!-- Bottom Completion & Next Actions Callout -->
+  <div class="p-5 rounded-[12px] bg-forest text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-mint-200 font-bold">End-to-End Workflow Complete</p>
+      <h3 class="text-lg font-bold">What would you like to do next?</h3>
+      <p class="text-xs text-mint-100 mt-0.5">
+        Export your formatted report, explore the Day/Monthly Reports Hub, or upload another batch of bills.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+         class="px-4 py-2.5 rounded-[8px] bg-white text-forest hover:bg-mint-50 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow">
+        Download Excel (.xlsx) &darr;
+      </a>
+      <a href="{% url 'reports_hub_page' %}"
+         class="px-4 py-2.5 rounded-[8px] bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5">
+        Day &amp; Monthly Reports &rarr;
+      </a>
+      <a href="{% url 'upload_page' %}"
+         class="px-4 py-2.5 rounded-[8px] bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5">
+        + Upload More Bills
+      </a>
+    </div>
   </div>
 </div>
 {% endblock %}

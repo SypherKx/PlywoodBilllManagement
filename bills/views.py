@@ -520,6 +520,9 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
             )
         bill_cards.append({"bill": bill, "profit": p, "lines": lines_data})
 
+    progress_pct = int(round((entered_lines_count / total_lines_count) * 100)) if total_lines_count > 0 else 0
+    all_costs_entered = (entered_lines_count >= total_lines_count and total_lines_count > 0)
+
     return render(
         request,
         "bills/cost_entry.html",
@@ -531,6 +534,8 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
             "bill_cards": bill_cards,
             "total_lines_count": total_lines_count,
             "entered_lines_count": entered_lines_count,
+            "progress_pct": progress_pct,
+            "all_costs_entered": all_costs_entered,
             "today_str": batch.upload_date.strftime("%d %b %Y"),
         },
     )

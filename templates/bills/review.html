@@ -5,11 +5,33 @@
 {% block band_title %}Review Extracted Bills{% endblock %}
 
 {% block band_action %}
-<a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-sm">Next: Enter Cost (CP) &rarr;</a>
+<div class="flex flex-wrap items-center gap-2">
+  <a href="{% url 'upload_page' %}" class="btn-outline text-xs sm:text-sm bg-white/90">&larr; Upload</a>
+  <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm bg-white font-bold">
+    Next: Enter Cost (CP) &rarr;
+  </a>
+</div>
 {% endblock %}
 
 {% block content %}
 <div class="space-y-6">
+  <!-- Step Guidance Hero Card -->
+  <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+    <div>
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-mint-100 text-forest mb-1.5">
+        Step 2 of 4 · Review &amp; Verify Bills
+      </span>
+      <h2 class="text-lg font-bold text-heading">Review Extracted Customer Invoices</h2>
+      <p class="text-xs sm:text-sm text-muted mt-0.5">
+        Verify line items, sizes, rates, and tax calculations side-by-side with the original scanned invoice.
+      </p>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
+        Proceed to Step 3: Enter Cost (CP) &rarr;
+      </a>
+    </div>
+  </div>
   {% if batch_pdfs %}
   <!-- Review Mode & Individual PDF / Person Selector -->
   <div class="card-flat p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -263,8 +285,23 @@
   {% endfor %}
 
   {% if bills %}
-  <div class="flex justify-end">
-    <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary">NEXT: ENTER COST (CP) &rarr;</a>
+  <!-- Bottom Next Step Callout -->
+  <div class="p-4 sm:p-5 rounded-[12px] bg-forest text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-mint-200 font-bold">Done reviewing?</p>
+      <h3 class="text-base sm:text-lg font-bold">Ready to enter or verify Cost Prices (CP)</h3>
+      <p class="text-xs text-mint-100 mt-0.5">
+        Once cost prices are entered, item-level profit and final statements will calculate automatically.
+      </p>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <a href="{% url 'upload_page' %}" class="px-4 py-2.5 rounded-[8px] bg-white/10 hover:bg-white/20 text-white font-semibold text-xs inline-flex items-center">
+        &larr; Back to Upload
+      </a>
+      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="px-5 py-3 rounded-[8px] bg-white text-forest hover:bg-mint-50 font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow">
+        Proceed to Step 3: Enter Cost Price (CP) &rarr;
+      </a>
+    </div>
   </div>
   {% endif %}
 </div>

@@ -12,28 +12,62 @@
 
 {% block content %}
 <div class="space-y-6">
+  <!-- Step Guidance Hero Card -->
+  <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+    <div>
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-mint-100 text-forest mb-1.5">
+        Step 1 of {% if is_master_admin %}4{% else %}2{% endif %} · Upload Bills
+      </span>
+      <h2 class="text-lg font-bold text-heading">Upload Today's Sales Invoices</h2>
+      <p class="text-xs sm:text-sm text-muted mt-0.5">
+        Upload single or multi-page PDF bills. Customer names, items, sizes, rates, and taxes are extracted automatically.
+      </p>
+    </div>
+    {% if pdfs %}
+    <div class="flex items-center gap-2 shrink-0">
+      {% if is_master_admin %}
+      <a href="{% url 'review_page' %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
+        Proceed to Step 2: Review Bills &rarr;
+      </a>
+      {% else %}
+      <a href="{% url 'cost_entry_page' %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
+        Proceed to Step 2: Enter Cost (CP) &rarr;
+      </a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
   <!-- Large Mint Drop Area -->
   <div id="drop-zone"
        class="bg-mint-50 border-2 border-dashed border-primary rounded-[16px] p-6 sm:p-10 text-center transition-colors">
-    <p class="text-[20px] font-bold text-heading mb-2">Drop Sales Bill PDFs Here</p>
+    <div class="w-12 h-12 rounded-full bg-white text-primary mx-auto flex items-center justify-center text-xl font-bold mb-3 shadow-sm border border-mint-200">
+      &uarr;
+    </div>
+    <p class="text-[20px] font-bold text-heading mb-1">Drag &amp; Drop Sales Bill PDFs Here</p>
     <p class="text-sm text-body mb-6">
-      Select one or multiple PDF files at once (max {{ max_mb }} MB per file). Digital PDF files only.
+      Select single or multiple invoice PDFs at once (max {{ max_mb }} MB per file). Digital PDF files only.
     </p>
     <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
     <button type="button" id="pick-files-btn" class="btn-primary">
-      UPLOAD PDFs
+      SELECT PDF FILES
     </button>
   </div>
 
   <!-- Live Per-File Upload Status -->
   <div id="upload-queue-card" class="card-flat p-5 hidden">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-      <h2 class="text-[20px] font-bold text-heading">Upload Status</h2>
+      <div>
+        <h2 class="text-[18px] font-bold text-heading">Upload &amp; Extraction Queue</h2>
+        <p class="text-xs text-muted">Reading invoices in real-time...</p>
+      </div>
       {% if is_master_admin %}
       <div class="flex flex-wrap items-center gap-2">
-        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review Single Bill &rarr;</a>
-        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review Whole Batch &rarr;</a>
+        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review One-by-One &rarr;</a>
+        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review All Bills &rarr;</a>
       </div>
+      {% else %}
+      <a href="{% url 'cost_entry_page' %}" class="btn-outline text-xs">Go to Cost Entry &rarr;</a>
       {% endif %}
     </div>
     <ul id="upload-list" class="divide-y divide-line"></ul>
@@ -41,46 +75,55 @@
 
   <!-- Previously Uploaded PDFs in This Batch -->
   <div class="card-flat p-5">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-      <h2 class="text-[20px] font-bold text-heading">Uploaded PDFs in This Batch ({{ pdfs|length }})</h2>
-      {% if is_master_admin %}
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 pb-3 border-b border-line">
+      <div>
+        <h2 class="text-[18px] font-bold text-heading">Uploaded PDFs in This Batch ({{ pdfs|length }})</h2>
+        <p class="text-xs text-muted">Files already ingested and parsed today</p>
+      </div>
+      {% if pdfs and is_master_admin %}
       <div class="flex flex-wrap items-center gap-2">
-        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review Single Bill &rarr;</a>
-        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review Whole Batch &rarr;</a>
+        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review One-by-One</a>
+        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review All ({{ flow_stats.bill_count }} bills) &rarr;</a>
       </div>
       {% endif %}
     </div>
     {% if pdfs %}
     <ul class="divide-y divide-line">
       {% for pdf in pdfs %}
-      <li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <p class="font-semibold text-heading text-sm">{{ pdf.original_filename }}</p>
-          <p class="text-xs text-muted">
-            {{ pdf.page_count }} pages
-            {% if pdf.uploaded_by %} · Uploaded by: <strong>{{ pdf.uploaded_by.username }}</strong>{% endif %}
-          </p>
+      <li class="py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <div class="w-9 h-9 rounded-[6px] bg-red-50 text-loss font-bold text-xs flex items-center justify-center shrink-0 border border-red-200">
+            PDF
+          </div>
+          <div>
+            <p class="font-bold text-heading text-sm">{{ pdf.original_filename }}</p>
+            <p class="text-xs text-muted mt-0.5">
+              {{ pdf.page_count }} page{{ pdf.page_count|pluralize }} · {{ pdf.bills.count }} bill{{ pdf.bills.count|pluralize }} extracted
+              {% if pdf.uploaded_by %} · By: <strong>{{ pdf.uploaded_by.username }}</strong>{% endif %}
+            </p>
+          </div>
         </div>
-        <div class="flex items-center gap-3 text-sm font-semibold">
+        <div class="flex flex-wrap items-center gap-2 text-sm font-semibold">
           {% if pdf.status == 'completed' %}
-            <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest">Completed</span>
+            <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest text-xs">&#10003; Parsed</span>
           {% elif pdf.status == 'duplicate' %}
-            <span class="px-2.5 py-1 rounded-[4px] bg-highlight text-heading">Duplicate (Skipped)</span>
+            <span class="px-2.5 py-1 rounded-[4px] bg-highlight text-heading text-xs">Duplicate</span>
           {% elif pdf.status == 'failed' %}
-            <span class="px-2.5 py-1 rounded-[4px] bg-red-50 text-loss">Error: {{ pdf.error_message }}</span>
+            <span class="px-2.5 py-1 rounded-[4px] bg-red-50 text-loss text-xs">Error: {{ pdf.error_message }}</span>
           {% else %}
-            <span class="px-2.5 py-1 rounded-[4px] bg-tint text-muted">{{ pdf.status }}</span>
+            <span class="px-2.5 py-1 rounded-[4px] bg-tint text-muted text-xs">{{ pdf.status }}</span>
           {% endif %}
+
           {% if pdf.status == 'completed' %}
             {% if is_master_admin %}
             <a href="{% url 'review_page' %}?pdf_id={{ pdf.id }}"
-               class="px-3 py-1.5 min-h-[44px] inline-flex items-center rounded-[8px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
-              Review This PDF
+               class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
+              Review This PDF &rarr;
             </a>
             {% else %}
             <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"
-               class="px-3 py-1.5 min-h-[44px] inline-flex items-center rounded-[8px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
-              Enter Cost (CP)
+               class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
+              Enter Cost (CP) &rarr;
             </a>
             {% endif %}
           {% endif %}
@@ -88,7 +131,7 @@
                 onsubmit="return confirm('Remove {{ pdf.original_filename|escapejs }} and its bills from this batch?');">
             {% csrf_token %}
             <button type="submit"
-                    class="px-3 py-1.5 min-h-[44px] rounded-[8px] border border-loss text-loss hover:bg-red-50 text-xs font-semibold">
+                    class="px-2.5 py-1.5 min-h-[38px] rounded-[6px] border border-cardborder text-muted hover:text-loss hover:border-loss text-xs font-semibold">
               Remove
             </button>
           </form>
@@ -96,8 +139,33 @@
       </li>
       {% endfor %}
     </ul>
+
+    <!-- Bottom Next Step Callout -->
+    <div class="mt-6 p-4 rounded-[10px] bg-forest text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+      <div>
+        <p class="text-xs uppercase tracking-wider text-mint-200 font-bold">Ready for Next Step</p>
+        <p class="text-sm font-semibold mt-0.5">
+          {% if is_master_admin %}
+            {{ flow_stats.bill_count }} bill{{ flow_stats.bill_count|pluralize }} extracted across {{ pdfs|length }} PDF{{ pdfs|length|pluralize }}.
+          {% else %}
+            All uploaded PDFs are ready for cost price (CP) entry.
+          {% endif %}
+        </p>
+      </div>
+      <div>
+        {% if is_master_admin %}
+        <a href="{% url 'review_page' %}" class="px-4 py-2 rounded-[6px] bg-white text-forest hover:bg-mint-50 font-bold text-xs inline-flex items-center gap-1.5 shadow">
+          Proceed to Step 2: Review Bills &rarr;
+        </a>
+        {% else %}
+        <a href="{% url 'cost_entry_page' %}" class="px-4 py-2 rounded-[6px] bg-white text-forest hover:bg-mint-50 font-bold text-xs inline-flex items-center gap-1.5 shadow">
+          Proceed to Step 2: Enter Cost (CP) &rarr;
+        </a>
+        {% endif %}
+      </div>
+    </div>
     {% else %}
-    <p class="text-sm text-muted">No PDFs uploaded in this batch yet.</p>
+    <p class="text-sm text-muted py-4">No PDFs uploaded in this batch yet. Use the upload box above to start.</p>
     {% endif %}
   </div>
 </div>

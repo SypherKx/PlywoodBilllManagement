@@ -5,15 +5,56 @@
 {% block band_title %}Enter Cost Price (CP){% endblock %}
 
 {% block band_action %}
-{% if is_master_admin %}
-<a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-sm">Next: Profit Statement &rarr;</a>
-{% else %}
-<a href="{% url 'upload_page' %}" class="btn-outline text-sm">&larr; Back to Upload</a>
-{% endif %}
+<div class="flex flex-wrap items-center gap-2">
+  {% if is_master_admin %}
+  <a href="{% url 'review_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm bg-white/90">
+    &larr; Review Bills
+  </a>
+  <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm bg-white font-bold">
+    Next: Profit Statement &rarr;
+  </a>
+  {% else %}
+  <a href="{% url 'upload_page' %}" class="btn-outline text-xs sm:text-sm bg-white/90">
+    &larr; Back to Upload
+  </a>
+  {% endif %}
+</div>
 {% endblock %}
 
 {% block content %}
 <div class="space-y-6">
+  <!-- Step Guidance Hero Card -->
+  <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+    <div>
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-mint-100 text-forest mb-1.5">
+        {% if is_master_admin %}Step 3 of 4{% else %}Step 2 of 2{% endif %} · Enter Cost Price (CP)
+      </span>
+      <h2 class="text-lg font-bold text-heading">
+        {% if is_master_admin %}Input &amp; Verify Purchase Cost Prices{% else %}Enter Supplier Cost Prices for Extracted Items{% endif %}
+      </h2>
+      <p class="text-xs sm:text-sm text-muted mt-0.5">
+        {% if is_master_admin %}
+          Enter purchase cost per unit. Real-time profit calculations and margins update instantly.
+        {% else %}
+          Enter purchase cost per unit from your supplier invoices. Every keystroke is saved automatically.
+        {% endif %}
+      </p>
+    </div>
+    {% if is_master_admin %}
+    <div class="flex items-center gap-2 shrink-0">
+      <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
+        Proceed to Step 4: Profit Statement &rarr;
+      </a>
+    </div>
+    {% else %}
+    <div class="flex items-center gap-2 shrink-0">
+      <a href="{% url 'upload_page' %}" class="btn-outline text-xs sm:text-sm">
+        &larr; Upload More Bills
+      </a>
+    </div>
+    {% endif %}
+  </div>
+
   {% if batch_pdfs %}
   <div class="card-flat p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <form method="get" class="inline-flex flex-wrap items-center gap-2">
@@ -34,13 +75,28 @@
   </div>
   {% endif %}
 
-  <div class="bg-mint-50 border border-mint-200 rounded-[16px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm text-forest font-medium">
-    <span>
-      Enter <strong>CP per unit</strong> using the same unit and tax basis as SP. Press <strong>Tab / Enter</strong> to move to the next box. Every entry is saved automatically.
-    </span>
-    <span class="px-3 py-1 rounded-[4px] bg-white border border-mint-200 text-xs font-bold text-forest whitespace-nowrap tabular-nums">
-      Progress: {{ entered_lines_count }} / {{ total_lines_count }} items entered
-    </span>
+  <!-- Real Progress Bar Card -->
+  <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 shadow-sm space-y-2.5">
+    <div class="flex items-center justify-between text-xs sm:text-sm font-semibold">
+      <span class="text-heading flex items-center gap-2">
+        Cost Price Entry Progress
+        {% if all_costs_entered %}
+          <span class="px-2 py-0.5 rounded-full bg-mint-100 text-forest text-xs font-bold">&#10003; All Items Entered</span>
+        {% endif %}
+      </span>
+      <span class="tabular-nums {% if all_costs_entered %}text-primary font-bold{% else %}text-muted{% endif %}">
+        {{ entered_lines_count }} of {{ total_lines_count }} items entered ({{ progress_pct }}%)
+      </span>
+    </div>
+    <div class="w-full bg-tint rounded-full h-3 border border-cardborder overflow-hidden">
+      <div id="cost-progress-bar"
+           class="bg-primary h-full transition-all duration-300 rounded-full"
+           style="width: {{ progress_pct }}%;"></div>
+    </div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-muted">
+      <span>Enter <strong>CP per unit</strong> in the same unit basis as SP. Press <strong>Tab / Enter</strong> to move to the next item.</span>
+      <span class="font-semibold text-primary">&#10003; Auto-saves instantly</span>
+    </div>
   </div>
 
   {% if not bill_cards %}
@@ -243,13 +299,50 @@
   {% endfor %}
 
   {% if bill_cards %}
-  <div class="flex justify-end">
-    {% if is_master_admin %}
-    <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary">NEXT: PDF PROFIT STATEMENT &rarr;</a>
-    {% else %}
-    <a href="{% url 'upload_page' %}" class="btn-primary">DONE &mdash; BACK TO UPLOAD</a>
-    {% endif %}
+  {% if is_master_admin %}
+  <!-- Admin Bottom Next Step Callout -->
+  <div class="p-4 sm:p-5 rounded-[12px] bg-forest text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-mint-200 font-bold">Ready for Final Statement?</p>
+      <h3 class="text-base sm:text-lg font-bold">Generate PDF Profit &amp; Loss Statement</h3>
+      <p class="text-xs text-mint-100 mt-0.5">
+        Inspect item margins, customer totals, and export clean ERP-style Excel spreadsheets.
+      </p>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <a href="{% url 'review_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="px-4 py-2.5 rounded-[8px] bg-white/10 hover:bg-white/20 text-white font-semibold text-xs inline-flex items-center">
+        &larr; Review Bills
+      </a>
+      <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="px-5 py-3 rounded-[8px] bg-white text-forest hover:bg-mint-50 font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow">
+        Proceed to Step 4: PDF Profit Statement &rarr;
+      </a>
+    </div>
   </div>
+  {% else %}
+  <!-- Employee Bottom Completion Callout -->
+  <div class="p-4 sm:p-5 rounded-[12px] {% if all_costs_entered %}bg-forest text-white{% else %}bg-mint-50 border border-mint-200 text-forest{% endif %} flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+    <div>
+      <p class="text-xs uppercase tracking-wider {% if all_costs_entered %}text-mint-200{% else %}text-muted{% endif %} font-bold">
+        Employee Workflow
+      </p>
+      <h3 class="text-base sm:text-lg font-bold {% if all_costs_entered %}text-white{% else %}text-heading{% endif %}">
+        {% if all_costs_entered %}All Cost Prices Entered!{% else %}Entries Save Automatically{% endif %}
+      </h3>
+      <p class="text-xs {% if all_costs_entered %}text-mint-100{% else %}text-muted{% endif %} mt-0.5">
+        {% if all_costs_entered %}
+          All line items have been priced. Master Admin can now review margins and export statements.
+        {% else %}
+          You can leave this page or return to upload anytime. All saved costs are preserved.
+        {% endif %}
+      </p>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <a href="{% url 'upload_page' %}" class="px-5 py-3 rounded-[8px] {% if all_costs_entered %}bg-white text-forest hover:bg-mint-50{% else %}btn-primary{% endif %} font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow">
+        &larr; Done &mdash; Back to Upload
+      </a>
+    </div>
+  </div>
+  {% endif %}
   {% endif %}
 </div>
 

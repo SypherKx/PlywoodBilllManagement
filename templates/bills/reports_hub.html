@@ -13,6 +13,19 @@
 
 {% block content %}
 <div class="space-y-6">
+  <!-- Back to Today's Flow Bar -->
+  <div class="bg-white border border-cardborder rounded-[12px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+    <div class="flex items-center gap-2">
+      <span class="w-2.5 h-2.5 rounded-full bg-primary"></span>
+      <span class="text-xs sm:text-sm font-semibold text-heading">
+        Centralized Business Analytics Hub (Day, Monthly &amp; Search)
+      </span>
+    </div>
+    <a href="{% url 'upload_page' %}" class="btn-outline text-xs">
+      &larr; Return to Today's Invoice Flow
+    </a>
+  </div>
+
   <!-- Period Switcher: Day Report | Monthly Report | Search All -->
   <div class="card-flat p-4 space-y-4">
     <div class="flex flex-wrap gap-2 border-b border-line pb-3">
