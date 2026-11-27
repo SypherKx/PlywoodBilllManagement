@@ -1,0 +1,400 @@
+{% extends "bills/base.html" %}
+{% load indian_format %}
+{% block title %}Enter Cost (CP) — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}{{ batch.label }} · {{ today_str }}{% endblock %}
+{% block band_title %}Enter Cost Price (CP){% endblock %}
+
+{% block band_action %}
+{% if is_master_admin %}
+<a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-sm">Next: Profit Statement &rarr;</a>
+{% else %}
+<a href="{% url 'upload_page' %}" class="btn-outline text-sm">&larr; Back to Upload</a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  {% if batch_pdfs %}
+  <div class="card-flat p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <form method="get" class="inline-flex flex-wrap items-center gap-2">
+      <label for="cost_pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">PDF / Person:</label>
+      <select id="cost_pdf_filter" name="pdf_id" onchange="this.form.submit()"
+              class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading">
+        <option value="">All PDFs in Batch</option>
+        {% for p in batch_pdfs %}
+        <option value="{{ p.id }}" {% if selected_pdf and selected_pdf.id == p.id %}selected{% endif %}>
+          {{ p.original_filename }} ({{ p.bills.count }} bills)
+        </option>
+        {% endfor %}
+      </select>
+    </form>
+    {% if selected_pdf %}
+    <a href="{% url 'cost_entry_page' %}?pdf_id=" class="btn-outline text-xs">Show All PDFs in Batch</a>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="bg-mint-50 border border-mint-200 rounded-[16px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm text-forest font-medium">
+    <span>
+      Enter <strong>CP per unit</strong> using the same unit and tax basis as SP. Press <strong>Tab / Enter</strong> to move to the next box. Every entry is saved automatically.
+    </span>
+    <span class="px-3 py-1 rounded-[4px] bg-white border border-mint-200 text-xs font-bold text-forest whitespace-nowrap tabular-nums">
+      Progress: {{ entered_lines_count }} / {{ total_lines_count }} items entered
+    </span>
+  </div>
+
+  {% if not bill_cards %}
+  <div class="card-flat p-8 text-center">
+    <p class="text-base font-semibold text-heading mb-2">No active bills found in this batch.</p>
+    <a href="{% url 'upload_page' %}" class="btn-primary inline-block mt-2">UPLOAD PDFs</a>
+  </div>
+  {% endif %}
+
+  {% for card in bill_cards %}
+  <section class="card-flat p-4 sm:p-6" id="bill-card-{{ card.bill.id }}">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-line mb-4">
+      <div>
+        <h2 class="text-[20px] font-bold text-heading">
+          Bill #{{ card.bill.bill_number }}
+          <span class="text-sm font-normal text-muted ml-2">
+            {% if card.bill.bill_date %}{{ card.bill.bill_date|date:"d-m-Y" }}{% endif %}
+            {% if card.bill.customer_name %} · {{ card.bill.customer_name }}{% endif %}
+          </span>
+        </h2>
+        {% if card.bill.status != 'Verified' %}
+        <p class="text-xs font-semibold text-loss mt-1">&#9888; Needs Review — Excluded from final totals until verified.</p>
+        {% endif %}
+      </div>
+      {% if is_master_admin %}
+      <div class="text-right tabular-nums">
+        <span class="text-xs text-muted block">Bill Net Profit</span>
+        <span id="bill-profit-{{ card.bill.id }}"
+              class="text-[20px] font-bold {% if card.profit.is_pending %}text-muted{% elif card.profit.has_loss %}text-loss{% else %}text-primary{% endif %}">
+          {% if card.profit.is_pending %}
+            Pending
+          {% else %}
+            {{ card.profit.net_profit|inr }}
+          {% endif %}
+        </span>
+      </div>
+      {% else %}
+      <div class="text-right">
+        <span class="text-xs text-muted block">Cost Status</span>
+        <span id="bill-profit-{{ card.bill.id }}"
+              class="text-sm font-bold {% if card.profit.is_pending %}text-muted{% else %}text-primary{% endif %}">
+          {% if card.profit.is_pending %}Pending ({{ card.profit.pending_line_count }} left){% else %}All Costs Entered{% endif %}
+        </span>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Side-by-side: CP Entry Rows (Left) + Source PDF Page Preview (Right) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7">
+        <!-- Ruled Rows -->
+        <div class="divide-y divide-line">
+          {% for item in card.lines %}
+          <div class="py-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center" data-line-row="{{ item.line.id }}">
+            <div class="sm:col-span-5 space-y-1">
+              <div class="flex items-start gap-2">
+                <span class="text-xs font-bold text-muted mt-0.5">#{{ item.line.serial_no }}</span>
+                <div>
+                  <p class="font-semibold text-heading text-sm">{{ item.line.raw_description }}</p>
+                  <p class="text-xs text-muted">
+                    {{ item.line.category }}
+                    {% if item.line.brand != 'Unknown' %} · {{ item.line.brand }}{% endif %}
+                    {% if item.line.thickness != 'Unknown' %} · {{ item.line.thickness }}{% endif %}
+                  </p>
+                </div>
+              </div>
+
+              {% if item.line.is_truncated %}
+              <div class="mt-2 p-2.5 rounded-[8px] bg-highlight border border-cardborder">
+                <label for="size_{{ item.line.id }}" class="block text-xs font-bold text-heading mb-1">
+                  Truncated Description — Enter Full Size (optional):
+                </label>
+                <input id="size_{{ item.line.id }}" type="text"
+                       value="{{ item.line.full_size_note }}"
+                       placeholder="e.g. 2.29 X 0.91"
+                       data-size-for="{{ item.line.id }}"
+                       class="size-note-input w-full min-h-[44px] px-2.5 py-1.5 border border-cardborder rounded-[4px] bg-white text-sm" />
+              </div>
+              {% endif %}
+
+              {% if item.alias_suggestion %}
+              <div class="mt-2 p-2.5 rounded-[8px] bg-mint-50 border border-mint-200 flex items-center justify-between gap-2">
+                <span class="text-xs text-forest font-medium">
+                  Is this the same product as <strong>{{ item.alias_suggestion.canonical_name }}</strong>?
+                </span>
+                <form method="post" action="{% url 'link_product_alias' %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="line_id" value="{{ item.line.id }}" />
+                  <input type="hidden" name="product_id" value="{{ item.alias_suggestion.id }}" />
+                  {% if selected_pdf %}<input type="hidden" name="pdf_id" value="{{ selected_pdf.id }}" />{% endif %}
+                  <button type="submit" class="btn-outline text-xs py-1 px-2.5 min-h-[36px]">Yes, Link Product</button>
+                </form>
+              </div>
+              {% endif %}
+            </div>
+
+            <div class="sm:col-span-2 flex sm:block justify-between text-sm tabular-nums sm:text-right">
+              <span class="text-muted sm:hidden">Qty</span>
+              <span class="font-medium text-heading">{{ item.line.quantity|floatformat:2 }} {{ item.line.unit }}</span>
+            </div>
+
+            <div class="sm:col-span-1 flex sm:block justify-between text-sm tabular-nums sm:text-right">
+              <span class="text-muted sm:hidden">SP / unit</span>
+              <span class="font-medium text-heading">{{ item.line.selling_price|inr }}</span>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="cp_{{ item.line.id }}" class="block text-xs font-semibold text-heading mb-1">
+                CP / {{ item.line.unit }}
+                {% if item.line.is_prefilled_cost %}
+                <span class="inline-block ml-1 px-1.5 py-0.5 bg-highlight text-heading rounded text-[10px] font-bold">
+                  last cost - please check
+                </span>
+                {% endif %}
+              </label>
+              <input id="cp_{{ item.line.id }}"
+                     type="text"
+                     inputmode="decimal"
+                     data-line-id="{{ item.line.id }}"
+                     value="{% if item.line.cost_price_per_unit is not None %}{{ item.line.cost_price_per_unit }}{% endif %}"
+                     placeholder="Enter CP"
+                     class="cp-input w-full min-h-[44px] px-2.5 py-2 border-2 border-cardborder rounded-[4px] bg-white text-right tabular-nums text-base font-semibold text-heading" />
+              <span id="save-status-{{ item.line.id }}" class="block text-[11px] font-semibold mt-0.5 text-muted"></span>
+            </div>
+
+            <div class="sm:col-span-2 flex sm:block justify-between items-center sm:text-right tabular-nums">
+              {% if is_master_admin %}
+              <span class="text-xs text-muted sm:hidden">Line Profit</span>
+              <div>
+                <span id="line-profit-{{ item.line.id }}"
+                      class="text-sm font-bold {% if item.profit.is_pending %}text-muted{% elif item.profit.is_loss %}text-loss{% else %}text-primary{% endif %}">
+                  {% if item.profit.is_pending %}
+                    Pending
+                  {% elif item.profit.is_loss %}
+                    LOSS {{ item.profit.line_profit|inr }}
+                  {% else %}
+                    {{ item.profit.line_profit|inr }}
+                  {% endif %}
+                </span>
+                <span id="line-warn-{{ item.line.id }}"
+                      class="block text-[11px] font-bold text-loss {% if not item.profit.cp_higher_than_sp %}hidden{% endif %}">
+                  &#9888; CP &gt; SP (Loss)
+                </span>
+              </div>
+              {% else %}
+              <span class="text-xs text-muted sm:hidden">Status</span>
+              <span id="line-profit-{{ item.line.id }}"
+                    class="text-xs font-bold {% if item.profit.is_pending %}text-muted{% else %}text-primary{% endif %}">
+                {% if item.profit.is_pending %}Pending{% else %}Entered{% endif %}
+              </span>
+              <span id="line-warn-{{ item.line.id }}" class="hidden"></span>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        {% if card.bill.freight_charged > 0 %}
+        <div class="mt-4 pt-4 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-tint/60 p-3 rounded-[8px]">
+          <div class="text-sm">
+            <span class="font-semibold text-heading">Freight Charged: {{ card.bill.freight_charged|inr }}</span>
+            <span class="block text-xs text-muted">
+              Enter actual freight expense if known (if left blank, freight is excluded from profit).
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <label for="fc_{{ card.bill.id }}" class="text-xs font-semibold text-heading whitespace-nowrap">Actual Freight Cost:</label>
+            <input id="fc_{{ card.bill.id }}"
+                   type="text"
+                   inputmode="decimal"
+                   data-freight-bill-id="{{ card.bill.id }}"
+                   value="{% if card.bill.actual_freight_cost is not None %}{{ card.bill.actual_freight_cost }}{% endif %}"
+                   placeholder="Optional"
+                   class="freight-input w-32 min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] bg-white text-right tabular-nums text-sm" />
+            <span id="freight-save-{{ card.bill.id }}" class="text-xs font-semibold text-muted"></span>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- Source PDF Page Preview beside CP Entry -->
+      <div class="lg:col-span-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-bold uppercase tracking-wider text-muted">Source PDF Page ({{ card.bill.source_file }})</p>
+        </div>
+        {% for pnum in card.bill.source_pages %}
+        <div class="border border-cardborder rounded-[8px] overflow-hidden bg-tint">
+          <div class="px-3 py-1.5 bg-white border-b border-line text-xs font-semibold text-muted">
+            Page {{ pnum }}
+          </div>
+          <img src="{% url 'render_pdf_page_png' card.bill.id pnum %}"
+               alt="Bill {{ card.bill.bill_number }} source page {{ pnum }}"
+               loading="lazy"
+               class="w-full h-auto block" />
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+
+  {% if bill_cards %}
+  <div class="flex justify-end">
+    {% if is_master_admin %}
+    <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary">NEXT: PDF PROFIT STATEMENT &rarr;</a>
+    {% else %}
+    <a href="{% url 'upload_page' %}" class="btn-primary">DONE &mdash; BACK TO UPLOAD</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<script>
+  const csrfToken = '{{ csrf_token }}';
+  const cpInputs = Array.from(document.querySelectorAll('.cp-input'));
+
+  function formatINR(numStr) {
+    if (numStr === null || numStr === undefined) return 'Pending';
+    const num = Number(numStr);
+    const neg = num < 0;
+    const absStr = Math.abs(num).toFixed(2);
+    const [intPart, decPart] = absStr.split('.');
+    let formattedInt = intPart;
+    if (intPart.length > 3) {
+      const last3 = intPart.slice(-3);
+      const rest = intPart.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+      formattedInt = `${rest},${last3}`;
+    }
+    return `${neg ? '-₹ ' : '₹ '}${formattedInt}.${decPart}`;
+  }
+
+  async function saveLineCost(inputEl) {
+    const lineId = inputEl.dataset.lineId;
+    const statusEl = document.getElementById(`save-status-${lineId}`);
+    const sizeEl = document.querySelector(`.size-note-input[data-size-for="${lineId}"]`);
+    statusEl.className = 'block text-[11px] font-semibold mt-0.5 text-muted';
+    statusEl.textContent = 'Saving...';
+
+    const formData = new FormData();
+    formData.append('cost_price', inputEl.value.trim());
+    if (sizeEl) formData.append('full_size_note', sizeEl.value.trim());
+
+    try {
+      const resp = await fetch(`/lines/${lineId}/cost/`, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken },
+        body: formData,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || 'Save failed');
+      }
+      statusEl.className = 'block text-[11px] font-semibold mt-0.5 text-primary';
+      statusEl.textContent = 'Saved';
+
+      const lpEl = document.getElementById(`line-profit-${lineId}`);
+      const warnEl = document.getElementById(`line-warn-${lineId}`);
+      if (data.profit_hidden) {
+        lpEl.className = data.is_pending ? 'text-xs font-bold text-muted' : 'text-xs font-bold text-primary';
+        lpEl.textContent = data.is_pending ? 'Pending' : 'Entered';
+      } else if (data.is_pending) {
+        lpEl.className = 'text-base font-bold text-muted';
+        lpEl.textContent = 'Pending';
+        warnEl.classList.add('hidden');
+      } else if (data.is_loss) {
+        lpEl.className = 'text-base font-bold text-loss';
+        lpEl.textContent = `LOSS ${formatINR(data.line_profit)}`;
+        warnEl.classList.toggle('hidden', !data.cp_higher_than_sp);
+      } else {
+        lpEl.className = 'text-base font-bold text-primary';
+        lpEl.textContent = formatINR(data.line_profit);
+        warnEl.classList.toggle('hidden', !data.cp_higher_than_sp);
+      }
+
+      const bpEl = document.getElementById(`bill-profit-${data.bill_id}`);
+      if (bpEl) {
+        if (data.profit_hidden) {
+          bpEl.className = data.bill_is_pending ? 'text-sm font-bold text-muted' : 'text-sm font-bold text-primary';
+          bpEl.textContent = data.bill_is_pending ? 'Pending' : 'All Costs Entered';
+        } else if (data.bill_is_pending) {
+          bpEl.className = 'text-[20px] font-bold text-muted';
+          bpEl.textContent = 'Pending';
+        } else if (data.bill_has_loss) {
+          bpEl.className = 'text-[20px] font-bold text-loss';
+          bpEl.textContent = formatINR(data.bill_net_profit);
+        } else {
+          bpEl.className = 'text-[20px] font-bold text-primary';
+          bpEl.textContent = formatINR(data.bill_net_profit);
+        }
+      }
+    } catch (err) {
+      statusEl.className = 'block text-[11px] font-semibold mt-0.5 text-loss';
+      statusEl.textContent = `Save failed (${err.message}) — typed value preserved`;
+    }
+  }
+
+  cpInputs.forEach((inp, idx) => {
+    let timer = null;
+    inp.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => saveLineCost(inp), 350);
+    });
+    inp.addEventListener('change', () => {
+      clearTimeout(timer);
+      saveLineCost(inp);
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(timer);
+        saveLineCost(inp);
+        const next = cpInputs[idx + 1];
+        if (next) {
+          next.focus();
+          next.select();
+        }
+      }
+    });
+  });
+
+  document.querySelectorAll('.size-note-input').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const lineId = inp.dataset.sizeFor;
+      const cpEl = document.querySelector(`.cp-input[data-line-id="${lineId}"]`);
+      if (cpEl) saveLineCost(cpEl);
+    });
+  });
+
+  document.querySelectorAll('.freight-input').forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const billId = inp.dataset.freightBillId;
+      const statusEl = document.getElementById(`freight-save-${billId}`);
+      statusEl.textContent = 'Saving...';
+      const formData = new FormData();
+      formData.append('actual_freight_cost', inp.value.trim());
+      try {
+        const resp = await fetch(`/bills/${billId}/freight-cost/`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': csrfToken },
+          body: formData,
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) throw new Error(data.error || 'Error');
+        statusEl.className = 'text-xs font-semibold text-primary';
+        statusEl.textContent = 'Saved';
+        const bpEl = document.getElementById(`bill-profit-${billId}`);
+        if (bpEl && data.bill_net_profit !== null) {
+          bpEl.textContent = formatINR(data.bill_net_profit);
+        }
+      } catch (err) {
+        statusEl.className = 'text-xs font-semibold text-loss';
+        statusEl.textContent = err.message;
+      }
+    });
+  });
+</script>
+{% endblock %}

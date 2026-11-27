@@ -1,0 +1,90 @@
+{% load indian_format %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Owner Bill #{{ bill.bill_number }} — {{ showroom_name }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Montserrat', sans-serif; color: #000; margin: 24px; }
+    .banner { border: 2px solid #DE2828; color: #DE2828; padding: 8px 12px; font-weight: 700; text-align: center; margin-bottom: 16px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { border-bottom: 1px solid #D8D9DA; padding: 8px 6px; }
+    th { text-align: left; background: #F7F7F7; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .loss { color: #DE2828; font-weight: 700; }
+    .profit { color: #006642; font-weight: 700; }
+    @media print {
+      .no-print { display: none; }
+      body { margin: 8mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom: 16px;">
+    <button onclick="window.print()" style="background:#008254;color:#fff;border:none;padding:12px 20px;font-weight:700;cursor:pointer;">
+      PRINT / SAVE AS PDF
+    </button>
+  </div>
+
+  <div class="banner">Owner only - contains cost price</div>
+
+  <h1 style="margin:0 0 4px 0;font-size:22px;">{{ showroom_name }} — Bill Profit Sheet</h1>
+  <p style="margin:0 0 12px 0;font-size:13px;">
+    <strong>EST. No.:</strong> {{ bill.bill_number }} &nbsp;|&nbsp;
+    <strong>Date:</strong> {% if bill.bill_date %}{{ bill.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %} &nbsp;|&nbsp;
+    <strong>Customer:</strong> {{ bill.customer_name|default:"-" }}
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Product</th>
+        <th class="num">Qty</th>
+        <th class="num">CP/unit</th>
+        <th class="num">SP/unit</th>
+        <th class="num">Total CP</th>
+        <th class="num">Total SP</th>
+        <th class="num">Profit</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for line in bill.lines.all %}
+      {% with lp=profit.line_map|get_item:line.id %}
+      <tr>
+        <td>{{ line.serial_no }}</td>
+        <td>{{ line.raw_description }} {% if line.full_size_note %}[{{ line.full_size_note }}]{% endif %}</td>
+        <td class="num">{{ line.quantity|floatformat:2 }} {{ line.unit }}</td>
+        <td class="num">{{ line.cost_price_per_unit|inr }}</td>
+        <td class="num">{{ line.selling_price|inr }}</td>
+        <td class="num">{{ lp.line_cost|inr }}</td>
+        <td class="num">{{ line.line_amount|inr }}</td>
+        <td class="num {% if lp.is_loss %}loss{% else %}profit{% endif %}">
+          {% if lp.is_pending %}Pending{% else %}{{ lp.line_profit|inr }}{% endif %}
+        </td>
+      </tr>
+      {% endwith %}
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div style="margin-top:16px;text-align:right;font-size:14px;line-height:1.8;">
+    <div>Goods Sales: <strong>{{ profit.goods_sales|inr }}</strong></div>
+    <div>Total Cost: <strong>{{ profit.total_cost|inr }}</strong></div>
+    <div>Goods Profit: <strong>{{ profit.goods_profit|inr }}</strong></div>
+    <div>Round-off: <strong>{{ bill.round_off|inr }}</strong></div>
+    {% if bill.freight_charged > 0 %}
+    <div>Freight Charged: <strong>{{ bill.freight_charged|inr }}</strong>
+      {% if profit.freight_status_note %} ({{ profit.freight_status_note }}){% else %} | Actual Cost: {{ bill.actual_freight_cost|inr }}{% endif %}
+    </div>
+    {% endif %}
+    <div style="font-size:18px;margin-top:6px;">
+      Net Bill Profit:
+      <strong class="{% if profit.has_loss %}loss{% else %}profit{% endif %}">
+        {% if profit.is_pending %}Pending{% else %}{{ profit.net_profit|inr }} ({{ profit.margin_pct }}%){% endif %}
+      </strong>
+    </div>
+  </div>
+</body>
+</html>

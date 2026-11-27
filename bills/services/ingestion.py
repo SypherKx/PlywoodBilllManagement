@@ -1,0 +1,255 @@
+import logging
+from pathlib import Path
+from typing import Tuple
+
+import pdfplumber
+import pypdfium2 as pdfium
+from django.conf import settings
+from django.db import transaction
+
+from bills.models import (
+    Bill,
+    BillLine,
+    LedgerEntry,
+    Product,
+    ProductAlias,
+    UploadBatch,
+    UploadedPdf,
+)
+from bills.services.pdf_parser import compute_file_sha256, parse_pdf_file
+from bills.services.validator import compute_bill_content_hash, validate_bill
+
+logger = logging.getLogger(__name__)
+
+
+class PdfUploadError(Exception):
+    """Plain, owner-friendly error message."""
+
+
+def _resolve_product_for_line(raw_description: str, is_truncated: bool) -> Product | None:
+    """
+    Never match or reuse a product/cost for a truncated description.
+    Only match confirmed Product or ProductAlias for non-truncated descriptions.
+    """
+    if is_truncated:
+        return None
+    alias = ProductAlias.objects.filter(alias_name=raw_description, confirmed=True).select_related("product").first()
+    if alias:
+        return alias.product
+    return Product.objects.filter(canonical_name=raw_description).first()
+
+
+def ingest_pdf_bytes(
+    batch: UploadBatch,
+    filename: str,
+    file_bytes: bytes,
+    uploaded_by=None,
+) -> Tuple[UploadedPdf, dict]:
+    """
+    Validate, store, parse, and persist one PDF file.
+    Returns (UploadedPdf, summary_dict).
+    """
+    if not filename.lower().endswith(".pdf"):
+        raise PdfUploadError("Please upload a valid PDF file (.pdf).")
+
+    max_bytes = settings.MAX_PDF_SIZE_MB * 1024 * 1024
+    if len(file_bytes) == 0:
+        raise PdfUploadError("This PDF file is empty.")
+    if len(file_bytes) > max_bytes:
+        raise PdfUploadError(f"File exceeds the {settings.MAX_PDF_SIZE_MB} MB size limit.")
+
+    if not file_bytes.lstrip().startswith(b"%PDF-"):
+        raise PdfUploadError("This does not appear to be a valid PDF file.")
+
+    file_hash = compute_file_sha256(file_bytes)
+
+    # Save to private persistent storage
+    rel_path = f"{file_hash[:2]}/{file_hash}.pdf"
+    dest_path: Path = settings.PRIVATE_STORAGE_ROOT / rel_path
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if not dest_path.exists():
+        dest_path.write_bytes(file_bytes)
+
+    # Check if exact same PDF file was already processed
+    existing_pdf = UploadedPdf.objects.filter(file_hash=file_hash, status="completed").first()
+    if existing_pdf:
+        dup_pdf = UploadedPdf.objects.create(
+            batch=batch,
+            uploaded_by=uploaded_by,
+            original_filename=filename,
+            file_hash=file_hash,
+            storage_path=rel_path,
+            file_size_bytes=len(file_bytes),
+            page_count=existing_pdf.page_count,
+            status="duplicate",
+            error_message="This PDF was already uploaded — skipped to prevent double counting.",
+        )
+        return dup_pdf, {
+            "status": "duplicate",
+            "message": dup_pdf.error_message,
+            "bills_created": 0,
+            "skipped_duplicates": 0,
+        }
+
+    # Check password protection & page count
+    try:
+        doc = pdfium.PdfDocument(str(dest_path))
+        page_count = len(doc)
+        doc.close()
+    except pdfium.PdfiumError as exc:
+        msg = str(exc).lower()
+        if "password" in msg:
+            raise PdfUploadError("This PDF is password-protected. Please upload an unlocked PDF.")
+        raise PdfUploadError("This PDF file appears to be corrupted or unreadable.")
+    except Exception:
+        raise PdfUploadError("This PDF file appears to be corrupted or unreadable.")
+
+    if page_count > settings.MAX_PDF_PAGES:
+        raise PdfUploadError(f"PDF has {page_count} pages (limit is {settings.MAX_PDF_PAGES} pages).")
+
+    pdf_record = UploadedPdf.objects.create(
+        batch=batch,
+        uploaded_by=uploaded_by,
+        original_filename=filename,
+        file_hash=file_hash,
+        storage_path=rel_path,
+        file_size_bytes=len(file_bytes),
+        page_count=page_count,
+        status="processing",
+    )
+
+    try:
+        parsed = parse_pdf_file(dest_path)
+    except pdfplumber.pdfminer.pdfparser.PDFSyntaxError:
+        pdf_record.status = "failed"
+        pdf_record.error_message = "PDF syntax is corrupted."
+        pdf_record.save(update_fields=["status", "error_message"])
+        raise PdfUploadError(pdf_record.error_message)
+    except Exception:
+        logger.exception("Failed to parse PDF job=%s", pdf_record.id)
+        pdf_record.status = "failed"
+        pdf_record.error_message = "Could not read this PDF. Please check the file."
+        pdf_record.save(update_fields=["status", "error_message"])
+        raise PdfUploadError(pdf_record.error_message)
+
+    bills_created = 0
+    skipped_duplicates = 0
+    conflicts = 0
+
+    with transaction.atomic():
+        ledger_objs = [
+            LedgerEntry.objects.create(
+                uploaded_pdf=pdf_record,
+                page_number=le.page_number,
+                bill_number=le.bill_number,
+                bill_date=le.bill_date,
+                amount=le.amount,
+                raw_line=le.raw_line,
+            )
+            for le in parsed.ledger_entries
+        ]
+
+        for pb in parsed.bills:
+            bill = Bill(
+                batch=batch,
+                uploaded_pdf=pdf_record,
+                bill_number=pb.bill_number,
+                financial_year=pb.financial_year,
+                bill_date=pb.bill_date,
+                customer_name=pb.customer_name,
+                customer_address=pb.customer_address,
+                customer_mobile=pb.customer_mobile,
+                source_file=filename,
+                source_pages=pb.source_pages,
+                goods_total=pb.goods_total,
+                cgst_amount=pb.cgst_amount,
+                sgst_amount=pb.sgst_amount,
+                freight_charged=pb.freight_charged,
+                round_off=pb.round_off,
+                grand_total=pb.grand_total,
+                amount_in_words=pb.amount_in_words,
+                qty_summary=pb.qty_summary,
+                content_hash="",
+                is_active=True,
+            )
+            bill.save()
+
+            for pl in pb.lines:
+                product = _resolve_product_for_line(pl.raw_description, pl.is_truncated)
+                prefilled_cp = None
+                is_prefilled = False
+                category = pl.category
+                brand = pl.brand
+                thickness = pl.thickness
+                size = pl.size
+                if product is not None:
+                    category = product.category
+                    brand = product.brand
+                    thickness = product.thickness
+                    size = product.size
+                    if product.last_cost_price is not None:
+                        prefilled_cp = product.last_cost_price
+                        is_prefilled = True
+
+                BillLine.objects.create(
+                    bill=bill,
+                    serial_no=pl.serial_no,
+                    raw_description=pl.raw_description,
+                    is_truncated=pl.is_truncated,
+                    quantity=pl.quantity,
+                    unit=pl.unit,
+                    selling_price=pl.selling_price,
+                    discount=pl.discount,
+                    line_amount=pl.line_amount,
+                    cost_price_per_unit=prefilled_cp,
+                    is_prefilled_cost=is_prefilled,
+                    product=product,
+                    category=category,
+                    brand=brand,
+                    thickness=thickness,
+                    size=size,
+                )
+
+            new_hash = compute_bill_content_hash(bill)
+
+            # Check duplicate (bill_number + financial_year) among existing active bills
+            existing_active = (
+                Bill.objects.filter(
+                    bill_number=bill.bill_number,
+                    financial_year=bill.financial_year,
+                    is_active=True,
+                )
+                .exclude(id=bill.id)
+                .first()
+            )
+            if existing_active is not None:
+                if existing_active.content_hash == new_hash:
+                    # Identical duplicate -> delete newly created copy, do not double count
+                    bill.delete()
+                    skipped_duplicates += 1
+                    continue
+                else:
+                    # Same bill number, different content -> keep inactive & mark conflict on both
+                    bill.is_active = False
+                    bill.is_duplicate_conflict = True
+                    bill.duplicate_of = existing_active
+                    bill.save(update_fields=["is_active", "is_duplicate_conflict", "duplicate_of"])
+
+                    existing_active.is_duplicate_conflict = True
+                    existing_active.save(update_fields=["is_duplicate_conflict"])
+                    validate_bill(existing_active, ledger_objs)
+                    conflicts += 1
+
+            validate_bill(bill, ledger_objs, pb.parse_warnings)
+            bills_created += 1
+
+        pdf_record.status = "completed"
+        pdf_record.save(update_fields=["status"])
+
+    return pdf_record, {
+        "status": "completed",
+        "bills_created": bills_created,
+        "skipped_duplicates": skipped_duplicates,
+        "conflicts": conflicts,
+        "ledger_rows": len(parsed.ledger_entries),
+    }

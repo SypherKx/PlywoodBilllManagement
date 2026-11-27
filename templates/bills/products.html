@@ -1,0 +1,64 @@
+{% extends "bills/base.html" %}
+{% load indian_format %}
+{% block title %}Products &amp; Categories — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}Saved Products, Last CP &amp; Aliases{% endblock %}
+{% block band_title %}Products &amp; Categories{% endblock %}
+
+{% block content %}
+<div class="space-y-4">
+  {% if not products %}
+  <div class="card-flat p-8 text-center">
+    <p class="text-sm text-muted">Confirmed products will appear here once you enter their cost price.</p>
+  </div>
+  {% endif %}
+
+  {% for p in products %}
+  <form method="post" action="{% url 'update_product' p.id %}" class="card-flat p-4 sm:p-5 space-y-3">
+    {% csrf_token %}
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div>
+        <h2 class="text-base font-bold text-heading">{{ p.canonical_name }}</h2>
+        {% if p.aliases.all %}
+        <p class="text-xs text-muted">
+          Linked names: {% for a in p.aliases.all %}{{ a.alias_name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+        </p>
+        {% endif %}
+      </div>
+      <div class="text-sm font-semibold tabular-nums text-primary">
+        Last CP: {{ p.last_cost_price|inr }} {% if p.unit %}/ {{ p.unit }}{% endif %}
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+      <div>
+        <label for="cat_{{ p.id }}" class="block text-xs font-semibold text-heading mb-1">Category</label>
+        <select id="cat_{{ p.id }}" name="category"
+                class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] bg-white text-sm">
+          {% for cat in categories %}
+          <option value="{{ cat }}" {% if p.category == cat %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="brand_{{ p.id }}" class="block text-xs font-semibold text-heading mb-1">Brand</label>
+        <input id="brand_{{ p.id }}" name="brand" type="text" value="{{ p.brand }}"
+               class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] text-sm" />
+      </div>
+      <div>
+        <label for="thick_{{ p.id }}" class="block text-xs font-semibold text-heading mb-1">Thickness</label>
+        <input id="thick_{{ p.id }}" name="thickness" type="text" value="{{ p.thickness }}"
+               class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] text-sm" />
+      </div>
+      <div>
+        <label for="size_{{ p.id }}" class="block text-xs font-semibold text-heading mb-1">Size</label>
+        <input id="size_{{ p.id }}" name="size" type="text" value="{{ p.size }}"
+               class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] text-sm" />
+      </div>
+      <div>
+        <button type="submit" class="btn-outline w-full text-xs">Save Tags</button>
+      </div>
+    </div>
+  </form>
+  {% endfor %}
+</div>
+{% endblock %}

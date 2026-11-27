@@ -1,0 +1,39 @@
+{% extends "bills/base.html" %}
+{% block title %}History &amp; Backup — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}Past Batches &amp; Data Backup{% endblock %}
+{% block band_title %}History{% endblock %}
+
+{% block band_action %}
+<a href="{% url 'download_backup' %}" class="btn-outline text-sm bg-white">
+  Download Full Backup (.zip)
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="card-flat p-5">
+    <h2 class="text-[20px] font-bold text-heading mb-4">All Upload Batches</h2>
+    {% if batches %}
+    <ul class="divide-y divide-line">
+      {% for b in batches %}
+      <li class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <p class="font-bold text-heading">{{ b.label }}</p>
+          <p class="text-xs text-muted">
+            Upload Date: {{ b.upload_date|date:"d-m-Y" }} · {{ b.pdfs.count }} PDF(s) · {{ b.bills.count }} Bill(s)
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a href="{% url 'upload_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Open Upload</a>
+          <a href="{% url 'cost_entry_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Enter Cost</a>
+          <a href="{% url 'report_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Day Report</a>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-muted">No batches have been created yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

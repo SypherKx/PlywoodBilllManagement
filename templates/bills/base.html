@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{{ showroom_name }} — Profit Tracker{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Montserrat', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            primary: '#008254',
+            deep: '#006642',
+            forest: '#00482F',
+            tint: '#F7F7F7',
+            mint: {
+              50: '#EFFCF8',
+              100: '#E3FAF2',
+              200: '#B7ECDA',
+            },
+            line: '#EBEBEC',
+            cardborder: '#D8D9DA',
+            heading: '#000000',
+            body: '#3D4045',
+            muted: '#64666A',
+            highlight: '#E8FDAC',
+            applink: '#005FB9',
+            loss: '#DE2828',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Montserrat', system-ui, sans-serif;
+      background-color: #F7F7F7;
+      color: #3D4045;
+      font-weight: 300;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .btn-primary {
+      background-color: #008254;
+      color: #FFFFFF;
+      border-radius: 2px;
+      padding: 16px 24px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      min-height: 44px;
+      box-shadow: 0 8px 24px rgba(0, 72, 47, 0.12);
+      transition: background-color 0.15s ease;
+    }
+    .btn-primary:hover {
+      background-color: #006642;
+    }
+    .btn-outline {
+      background-color: #FFFFFF;
+      color: #008254;
+      border: 1px solid #008254;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-weight: 600;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-outline:hover {
+      background-color: #EFFCF8;
+    }
+    .card-flat {
+      background-color: #FFFFFF;
+      border: 1px solid #D8D9DA;
+      border-radius: 8px;
+    }
+    .header-band {
+      background: linear-gradient(90deg, #008254 0%, #009B65 100%);
+    }
+    input, select, textarea {
+      font-weight: 500;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #008254;
+      box-shadow: 0 0 0 2px rgba(0, 130, 84, 0.25);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- White Top Nav Bar -->
+  <header class="bg-white border-b border-line sticky top-0 z-30">
+    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <a href="{% url 'upload_page' %}" class="text-heading font-bold text-lg sm:text-xl tracking-tight truncate">
+        {{ showroom_name }}
+      </a>
+      {% if user.is_authenticated %}
+      <nav class="flex items-center gap-1 sm:gap-4 text-sm font-semibold">
+        <span class="hidden md:inline-flex px-2 py-1 rounded-[4px] bg-mint-50 text-forest text-xs font-bold">
+          {{ user_role_label }}
+        </span>
+        <a href="{% url 'upload_page' %}"
+           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab in 'upload review cost report' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+          {% if is_master_admin %}Today{% else %}Upload{% endif %}
+        </a>
+        {% if is_master_admin %}
+        <a href="{% url 'reports_hub_page' %}"
+           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab == 'reports' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+          Reports
+        </a>
+        <a href="{% url 'history_page' %}"
+           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab == 'history' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+          History
+        </a>
+        <a href="{% url 'products_page' %}"
+           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+          Products
+        </a>
+        <a href="{% url 'setup' %}" class="hidden sm:inline-flex px-2 py-2 min-h-[44px] items-center text-muted hover:text-heading text-xs">
+          Settings
+        </a>
+        {% endif %}
+        <form method="post" action="{% url 'logout' %}" class="inline">
+          {% csrf_token %}
+          <button type="submit" class="px-2 py-2 min-h-[44px] text-muted hover:text-loss text-xs font-semibold">
+            Logout
+          </button>
+        </form>
+      </nav>
+      {% endif %}
+    </div>
+  </header>
+
+  {% block page_band %}
+  <!-- Deep Green Header Band -->
+  <section class="header-band text-white">
+    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+      <div>
+        <p class="text-xs uppercase tracking-wider font-semibold text-mint-200">{% block band_eyebrow %}{{ today_str }}{% endblock %}</p>
+        <h1 class="text-[28px] sm:text-[40px] font-bold leading-tight text-white">{% block band_title %}Bill-wise Profit Tracker{% endblock %}</h1>
+      </div>
+      {% block band_action %}{% endblock %}
+    </div>
+  </section>
+  {% endblock %}
+
+  {% if user.is_authenticated and active_tab in 'upload review cost report' %}
+  <!-- Daily Flow Bar -->
+  <div class="bg-white border-b border-line">
+    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 flex overflow-x-auto gap-2 sm:gap-6 text-sm font-semibold">
+      <a href="{% url 'upload_page' %}"
+         class="py-3 px-2 min-h-[44px] inline-flex items-center whitespace-nowrap border-b-2 {% if active_tab == 'upload' %}border-primary text-primary{% else %}border-transparent text-muted hover:text-heading{% endif %}">
+        1. Upload PDF
+      </a>
+      {% if is_master_admin %}
+      <a href="{% url 'review_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+         class="py-3 px-2 min-h-[44px] inline-flex items-center whitespace-nowrap border-b-2 {% if active_tab == 'review' %}border-primary text-primary{% else %}border-transparent text-muted hover:text-heading{% endif %}">
+        2. Review Bills
+      </a>
+      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+         class="py-3 px-2 min-h-[44px] inline-flex items-center whitespace-nowrap border-b-2 {% if active_tab == 'cost' %}border-primary text-primary{% else %}border-transparent text-muted hover:text-heading{% endif %}">
+        3. Enter Cost (CP)
+      </a>
+      <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+         class="py-3 px-2 min-h-[44px] inline-flex items-center whitespace-nowrap border-b-2 {% if active_tab == 'report' %}border-primary text-primary{% else %}border-transparent text-muted hover:text-heading{% endif %}">
+        4. PDF Profit Statement
+      </a>
+      {% else %}
+      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+         class="py-3 px-2 min-h-[44px] inline-flex items-center whitespace-nowrap border-b-2 {% if active_tab == 'cost' %}border-primary text-primary{% else %}border-transparent text-muted hover:text-heading{% endif %}">
+        2. Enter Cost (CP)
+      </a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <main class="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    {% if messages %}
+    <div class="space-y-2 mb-6">
+      {% for msg in messages %}
+      <div class="p-4 rounded-[8px] border text-sm font-medium {% if msg.tags == 'error' %}bg-red-50 border-loss text-loss{% else %}bg-mint-50 border-mint-200 text-forest{% endif %}">
+        {{ msg }}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

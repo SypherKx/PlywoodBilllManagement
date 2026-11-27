@@ -1,0 +1,36 @@
+from django.urls import path
+from bills import views
+
+urlpatterns = [
+    path("login/", views.login_view, name="login"),
+    path("logout/", views.logout_view, name="logout"),
+    path("setup/", views.setup_view, name="setup"),
+    path("employees/create/", views.create_employee_view, name="create_employee"),
+    path("employees/<int:user_id>/toggle/", views.toggle_employee_view, name="toggle_employee"),
+
+    path("", views.upload_page, name="upload_page"),
+    path("upload-pdf/", views.upload_single_pdf, name="upload_single_pdf"),
+    path("pdfs/<int:pdf_id>/delete/", views.delete_uploaded_pdf, name="delete_uploaded_pdf"),
+    path("new-batch/", views.create_new_batch, name="create_new_batch"),
+
+    path("review/", views.review_page, name="review_page"),
+    path("bills/<int:bill_id>/page/<int:page_num>.png", views.render_pdf_page_png, name="render_pdf_page_png"),
+    path("bills/<int:bill_id>/save/", views.save_bill_review, name="save_bill_review"),
+    path("bills/<int:bill_id>/resolve-duplicate/", views.resolve_duplicate_conflict, name="resolve_duplicate"),
+
+    path("cost/", views.cost_entry_page, name="cost_entry_page"),
+    path("lines/<int:line_id>/cost/", views.save_line_cost, name="save_line_cost"),
+    path("bills/<int:bill_id>/freight-cost/", views.save_freight_cost, name="save_freight_cost"),
+    path("products/link-alias/", views.link_product_alias, name="link_product_alias"),
+
+    path("report/", views.report_page, name="report_page"),
+    path("report/export.xlsx", views.export_excel, name="export_excel"),
+    path("reports/", views.reports_hub_page, name="reports_hub_page"),
+    path("reports/export.xlsx", views.reports_hub_export_excel, name="reports_hub_export_excel"),
+    path("bills/<int:bill_id>/print/", views.print_bill, name="print_bill"),
+
+    path("history/", views.history_page, name="history_page"),
+    path("products/", views.products_page, name="products_page"),
+    path("products/<int:product_id>/update/", views.update_product, name="update_product"),
+    path("backup/download/", views.download_backup, name="download_backup"),
+]

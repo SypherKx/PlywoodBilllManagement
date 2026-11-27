@@ -1,0 +1,222 @@
+{% extends "bills/base.html" %}
+{% block title %}Upload PDFs — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}{{ batch.label }} · {{ today_str }}{% endblock %}
+{% block band_title %}Upload Today's Sales Bills{% endblock %}
+
+{% block band_action %}
+<form method="post" action="{% url 'create_new_batch' %}">
+  {% csrf_token %}
+  <button type="submit" class="btn-outline text-xs">+ New Batch</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Large Mint Drop Area -->
+  <div id="drop-zone"
+       class="bg-mint-50 border-2 border-dashed border-primary rounded-[16px] p-6 sm:p-10 text-center transition-colors">
+    <p class="text-[20px] font-bold text-heading mb-2">Drop Sales Bill PDFs Here</p>
+    <p class="text-sm text-body mb-6">
+      Select one or multiple PDF files at once (max {{ max_mb }} MB per file). Digital PDF files only.
+    </p>
+    <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
+    <button type="button" id="pick-files-btn" class="btn-primary">
+      UPLOAD PDFs
+    </button>
+  </div>
+
+  <!-- Live Per-File Upload Status -->
+  <div id="upload-queue-card" class="card-flat p-5 hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+      <h2 class="text-[20px] font-bold text-heading">Upload Status</h2>
+      {% if is_master_admin %}
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review Single Bill &rarr;</a>
+        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review Whole Batch &rarr;</a>
+      </div>
+      {% endif %}
+    </div>
+    <ul id="upload-list" class="divide-y divide-line"></ul>
+  </div>
+
+  <!-- Previously Uploaded PDFs in This Batch -->
+  <div class="card-flat p-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+      <h2 class="text-[20px] font-bold text-heading">Uploaded PDFs in This Batch ({{ pdfs|length }})</h2>
+      {% if is_master_admin %}
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review Single Bill &rarr;</a>
+        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review Whole Batch &rarr;</a>
+      </div>
+      {% endif %}
+    </div>
+    {% if pdfs %}
+    <ul class="divide-y divide-line">
+      {% for pdf in pdfs %}
+      <li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <p class="font-semibold text-heading text-sm">{{ pdf.original_filename }}</p>
+          <p class="text-xs text-muted">
+            {{ pdf.page_count }} pages
+            {% if pdf.uploaded_by %} · Uploaded by: <strong>{{ pdf.uploaded_by.username }}</strong>{% endif %}
+          </p>
+        </div>
+        <div class="flex items-center gap-3 text-sm font-semibold">
+          {% if pdf.status == 'completed' %}
+            <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest">Completed</span>
+          {% elif pdf.status == 'duplicate' %}
+            <span class="px-2.5 py-1 rounded-[4px] bg-highlight text-heading">Duplicate (Skipped)</span>
+          {% elif pdf.status == 'failed' %}
+            <span class="px-2.5 py-1 rounded-[4px] bg-red-50 text-loss">Error: {{ pdf.error_message }}</span>
+          {% else %}
+            <span class="px-2.5 py-1 rounded-[4px] bg-tint text-muted">{{ pdf.status }}</span>
+          {% endif %}
+          {% if pdf.status == 'completed' %}
+            {% if is_master_admin %}
+            <a href="{% url 'review_page' %}?pdf_id={{ pdf.id }}"
+               class="px-3 py-1.5 min-h-[44px] inline-flex items-center rounded-[8px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
+              Review This PDF
+            </a>
+            {% else %}
+            <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"
+               class="px-3 py-1.5 min-h-[44px] inline-flex items-center rounded-[8px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
+              Enter Cost (CP)
+            </a>
+            {% endif %}
+          {% endif %}
+          <form method="post" action="{% url 'delete_uploaded_pdf' pdf.id %}"
+                onsubmit="return confirm('Remove {{ pdf.original_filename|escapejs }} and its bills from this batch?');">
+            {% csrf_token %}
+            <button type="submit"
+                    class="px-3 py-1.5 min-h-[44px] rounded-[8px] border border-loss text-loss hover:bg-red-50 text-xs font-semibold">
+              Remove
+            </button>
+          </form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-muted">No PDFs uploaded in this batch yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  const csrfToken = '{{ csrf_token }}';
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('pdf-file-input');
+  const pickBtn = document.getElementById('pick-files-btn');
+  const queueCard = document.getElementById('upload-queue-card');
+  const uploadList = document.getElementById('upload-list');
+
+  pickBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length) handleFiles(Array.from(e.target.files));
+    fileInput.value = '';
+  });
+
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('bg-mint-100');
+  });
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('bg-mint-100');
+  });
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('bg-mint-100');
+    if (e.dataTransfer.files.length) handleFiles(Array.from(e.dataTransfer.files));
+  });
+
+  async function handleFiles(files) {
+    queueCard.classList.remove('hidden');
+    for (const file of files) {
+      await uploadOne(file);
+    }
+  }
+
+  async function uploadOne(file) {
+    const li = document.createElement('li');
+    li.className = 'py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'font-semibold text-sm text-heading';
+    nameEl.textContent = file.name;
+
+    const statusWrap = document.createElement('div');
+    statusWrap.className = 'flex items-center gap-2 text-sm font-semibold';
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'px-2.5 py-1 rounded-[4px] bg-tint text-muted';
+    statusBadge.textContent = 'Uploading & Reading...';
+    statusWrap.appendChild(statusBadge);
+
+    li.appendChild(nameEl);
+    li.appendChild(statusWrap);
+    uploadList.prepend(li);
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const resp = await fetch('{% url "upload_single_pdf" %}', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken },
+        body: formData,
+      });
+      const data = await resp.json();
+      if (resp.ok && data.ok) {
+        if (data.status === 'duplicate') {
+          statusBadge.className = 'px-2.5 py-1 rounded-[4px] bg-highlight text-heading';
+          statusBadge.textContent = data.message;
+        } else {
+          statusBadge.className = 'px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest';
+          statusBadge.textContent = `OK: ${data.bills_created} bill(s) extracted`;
+        }
+        if (data.pdf_id) {
+          if (data.status !== 'duplicate') {
+            const revLink = document.createElement('a');
+            {% if is_master_admin %}
+            revLink.href = `/review/?pdf_id=${data.pdf_id}`;
+            revLink.textContent = 'Review This PDF';
+            {% else %}
+            revLink.href = `/cost/?pdf_id=${data.pdf_id}`;
+            revLink.textContent = 'Enter Cost (CP)';
+            {% endif %}
+            revLink.className = 'px-3 py-1.5 min-h-[44px] inline-flex items-center rounded-[8px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold';
+            statusWrap.appendChild(revLink);
+          }
+          const delForm = document.createElement('form');
+          delForm.method = 'post';
+          delForm.action = `/pdfs/${data.pdf_id}/delete/`;
+          delForm.onsubmit = () => confirm(`Remove ${file.name} and its bills from this batch?`);
+          const csrfInput = document.createElement('input');
+          csrfInput.type = 'hidden';
+          csrfInput.name = 'csrfmiddlewaretoken';
+          csrfInput.value = csrfToken;
+          const delBtn = document.createElement('button');
+          delBtn.type = 'submit';
+          delBtn.className = 'px-3 py-1.5 min-h-[44px] rounded-[8px] border border-loss text-loss hover:bg-red-50 text-xs font-semibold';
+          delBtn.textContent = 'Remove';
+          delForm.appendChild(csrfInput);
+          delForm.appendChild(delBtn);
+          statusWrap.appendChild(delForm);
+        }
+      } else {
+        throw new Error(data.error || 'Upload failed');
+      }
+    } catch (err) {
+      statusBadge.className = 'px-2.5 py-1 rounded-[4px] bg-red-50 text-loss';
+      statusBadge.textContent = `Error: ${err.message}`;
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn-outline text-xs';
+      retryBtn.textContent = 'Retry';
+      retryBtn.onclick = () => {
+        li.remove();
+        uploadOne(file);
+      };
+      statusWrap.appendChild(retryBtn);
+    }
+  }
+</script>
+{% endblock %}

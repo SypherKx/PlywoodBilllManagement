@@ -1,0 +1,32 @@
+{% extends "bills/base.html" %}
+{% block title %}Owner Sign In — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}Owner Access Only{% endblock %}
+{% block band_title %}Owner Sign In{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto card-flat p-6 sm:p-8">
+  <h2 class="text-[20px] font-bold text-heading mb-2">Showroom Profit Tracker</h2>
+  <p class="text-sm text-muted mb-6">Cost prices and profit margins are restricted to the owner.</p>
+
+  {% if error %}
+  <div class="mb-4 p-3 rounded-[8px] border border-loss bg-red-50 text-loss text-sm font-medium">
+    {{ error }}
+  </div>
+  {% endif %}
+
+  <form method="post" class="space-y-4">
+    {% csrf_token %}
+    <div>
+      <label for="id_username" class="block text-sm font-semibold text-heading mb-1">Username</label>
+      <input id="id_username" name="username" type="text" required autocomplete="username"
+             class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] bg-white text-heading" />
+    </div>
+    <div>
+      <label for="id_password" class="block text-sm font-semibold text-heading mb-1">Password</label>
+      <input id="id_password" name="password" type="password" required autocomplete="current-password"
+             class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] bg-white text-heading" />
+    </div>
+    <button type="submit" class="btn-primary w-full">LOGIN</button>
+  </form>
+</div>
+{% endblock %}

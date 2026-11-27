@@ -1,0 +1,378 @@
+{% extends "bills/base.html" %}
+{% load indian_format %}
+{% block title %}PDF Profit Statement — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}{{ title_label }}{% endblock %}
+{% block band_title %}{% if selected_pdf %}PDF Profit &amp; Loss Statement{% else %}Batch Profit Statement{% endif %}{% endblock %}
+
+{% block band_action %}
+<div class="flex flex-wrap gap-2">
+  <a href="{% url 'reports_hub_page' %}" class="btn-outline text-sm bg-white">
+    Day &amp; Monthly Reports &rarr;
+  </a>
+  <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+     class="btn-outline text-sm bg-white">
+    Download Excel (.xlsx)
+  </a>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  {% if person_info %}
+  <!-- Person / Customer Summary Card -->
+  <div class="bg-mint-50 border border-mint-200 rounded-[16px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <p class="text-xs font-bold uppercase tracking-wider text-forest mb-1">Customer / Person Details</p>
+      <h2 class="text-[22px] font-bold text-heading">{{ person_info.name }}</h2>
+      <p class="text-sm text-body mt-1">
+        {% if person_info.address %}{{ person_info.address }}{% endif %}
+        {% if person_info.mobile %} · Mobile: <strong>{{ person_info.mobile }}</strong>{% endif %}
+      </p>
+      <p class="text-xs text-muted mt-1">
+        Source PDF: <strong>{{ person_info.source_file }}</strong> · {{ person_info.bill_count }} bill(s)
+      </p>
+    </div>
+    <div class="text-left sm:text-right tabular-nums space-y-1">
+      {% if total_cgst > 0 or total_sgst > 0 %}
+      <p class="text-xs text-muted">CGST: <strong>{{ total_cgst|inr }}</strong> · SGST: <strong>{{ total_sgst|inr }}</strong></p>
+      {% endif %}
+      <p class="text-xs text-muted">Billed Grand Total: <strong class="text-heading">{{ total_grand_total|inr }}</strong></p>
+      {% if selected_pdf %}
+      <a href="{% url 'report_page' %}?pdf_id=" class="btn-outline text-xs mt-1">Show All PDFs in Batch</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- PDF Selector for Statement -->
+  {% if batch_pdfs %}
+  <div class="card-flat p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <form method="get" class="inline-flex flex-wrap items-center gap-2">
+      <label for="stmt_pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">Statement For:</label>
+      <select id="stmt_pdf_filter" name="pdf_id" onchange="this.form.submit()"
+              class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading">
+        <option value="">All PDFs in Current Batch</option>
+        {% for p in batch_pdfs %}
+        <option value="{{ p.id }}" {% if selected_pdf and selected_pdf.id == p.id %}selected{% endif %}>
+          {{ p.original_filename }} ({{ p.bills.count }} bills)
+        </option>
+        {% endfor %}
+      </select>
+    </form>
+    <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+       class="btn-primary text-center text-sm">
+      DOWNLOAD EXCEL (.XLSX)
+    </a>
+  </div>
+  {% endif %}
+
+  <!-- Master Admin Readiness Bar -->
+  {% if total_bills_count > 0 %}
+  <div class="card-flat p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
+    <div class="flex flex-wrap items-center gap-4">
+      <span>Bills Verified: <strong class="text-heading">{{ verified_bills_count }} / {{ total_bills_count }}</strong></span>
+      <span>Items Costed (CP): <strong class="text-heading">{{ costed_items_count }} / {{ total_items_sold }}</strong></span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{% url 'review_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="text-applink hover:underline">Review Bills</a>
+      <span class="text-muted">·</span>
+      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="text-applink hover:underline">Edit Cost Prices</a>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Summary Stat Blocks -->
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="card-flat p-5">
+      <span class="text-xs font-semibold uppercase tracking-wider text-muted block mb-1">Final Goods Sales</span>
+      <span class="text-[28px] font-bold text-heading tabular-nums">{{ total_goods_sales|inr }}</span>
+      <span class="text-xs text-muted block mt-1">{{ included_count }} final bill(s)</span>
+    </div>
+    <div class="card-flat p-5">
+      <span class="text-xs font-semibold uppercase tracking-wider text-muted block mb-1">Total Cost (CP)</span>
+      <span class="text-[28px] font-bold text-heading tabular-nums">{{ total_cost|inr }}</span>
+      <span class="text-xs text-muted block mt-1">Margin: {{ overall_margin }}%</span>
+    </div>
+    {% if all_final %}
+    <div class="rounded-[8px] p-5 bg-forest text-white">
+      <span class="text-xs font-semibold uppercase tracking-wider text-mint-200 block mb-1">Day Net Profit (Final)</span>
+      <span class="text-[28px] font-bold tabular-nums {% if total_net_profit < 0 %}text-red-300{% else %}text-white{% endif %}">
+        {{ total_net_profit|inr }}
+      </span>
+      <span class="text-xs text-mint-200 block mt-1">All {{ included_count }} bills finalized</span>
+    </div>
+    {% else %}
+    <div class="card-flat p-5 border-loss bg-red-50/40">
+      <span class="text-xs font-semibold uppercase tracking-wider text-loss block mb-1">Partial Profit (Pending)</span>
+      <span class="text-[28px] font-bold text-heading tabular-nums">{{ total_net_profit|inr }}</span>
+      <span class="text-xs font-semibold text-loss block mt-1">
+        {{ excluded_count }} bill(s) excluded (Pending cost or Needs Review)
+      </span>
+      {% if excluded_links %}
+      <div class="mt-2 flex flex-wrap gap-1.5">
+        {% for ex in excluded_links %}
+        <a href="{{ ex.url }}"
+           class="inline-flex items-center px-2.5 py-1 rounded-[4px] bg-white border border-loss text-loss hover:bg-red-50 text-xs font-bold">
+          {{ ex.label }} &rarr;
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- PDF-wise / Person-wise Profit Summary -->
+  {% if pdf_summaries %}
+  <div class="card-flat p-5">
+    <h2 class="text-[20px] font-bold text-heading mb-4">PDF-wise Profit Summary ({{ pdf_summaries|length }} PDF(s) · {{ total_items_sold }} items sold)</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-line text-xs uppercase text-muted">
+            <th class="py-2 text-left font-semibold">PDF File</th>
+            <th class="py-2 text-left font-semibold">Uploaded By</th>
+            <th class="py-2 text-left font-semibold">Customer</th>
+            <th class="py-2 text-right font-semibold">Bills</th>
+            <th class="py-2 text-right font-semibold">Items</th>
+            <th class="py-2 text-right font-semibold">Sales</th>
+            <th class="py-2 text-right font-semibold">Cost</th>
+            <th class="py-2 text-right font-semibold">Net Profit</th>
+            <th class="py-2 text-center font-semibold">Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line tabular-nums">
+          {% for ps in pdf_summaries %}
+          <tr>
+            <td class="py-2.5 font-semibold">
+              <a href="?pdf_id={{ ps.pdf.id }}" class="text-applink hover:underline">{{ ps.pdf.original_filename }}</a>
+            </td>
+            <td class="py-2.5 text-xs text-muted">{{ ps.pdf.uploaded_by.username|default:"-" }}</td>
+            <td class="py-2.5 font-medium text-heading">{{ ps.customer }}</td>
+            <td class="py-2.5 text-right">{{ ps.bill_count }}</td>
+            <td class="py-2.5 text-right">{{ ps.item_count }}</td>
+            <td class="py-2.5 text-right">{{ ps.sales|inr }}</td>
+            <td class="py-2.5 text-right">{{ ps.cost|inr }}</td>
+            <td class="py-2.5 text-right font-bold {% if ps.profit < 0 %}text-loss{% else %}text-primary{% endif %}">
+              {{ ps.profit|inr }}
+            </td>
+            <td class="py-2.5 text-center">
+              {% if ps.has_excluded %}
+                <span class="px-2 py-0.5 rounded bg-red-50 text-loss text-xs font-bold">Partial</span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded bg-mint-100 text-forest text-xs font-bold">Final</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Category & Customer Breakdowns -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    {% if categories %}
+    <div class="card-flat p-5">
+      <h2 class="text-[20px] font-bold text-heading mb-4">Category-wise Sales &amp; Profit</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-line text-xs uppercase text-muted">
+              <th class="py-2 text-left font-semibold">Category</th>
+              <th class="py-2 text-right font-semibold">Sales</th>
+              <th class="py-2 text-right font-semibold">Cost</th>
+              <th class="py-2 text-right font-semibold">Profit</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line tabular-nums">
+            {% for c in categories %}
+            <tr>
+              <td class="py-2.5 font-semibold">
+                <a href="?scope=all&category={{ c.category|urlencode }}" class="text-applink hover:underline">
+                  {{ c.category }}
+                </a>
+              </td>
+              <td class="py-2.5 text-right font-medium">{{ c.sales|inr }}</td>
+              <td class="py-2.5 text-right font-medium">{{ c.cost|inr }}</td>
+              <td class="py-2.5 text-right font-bold {% if c.profit < 0 %}text-loss{% else %}text-primary{% endif %}">
+                {{ c.profit|inr }}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if customers %}
+    <div class="card-flat p-5">
+      <h2 class="text-[20px] font-bold text-heading mb-4">Customer-wise Sales &amp; Profit</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-line text-xs uppercase text-muted">
+              <th class="py-2 text-left font-semibold">Customer</th>
+              <th class="py-2 text-right font-semibold">Bills</th>
+              <th class="py-2 text-right font-semibold">Sales</th>
+              <th class="py-2 text-right font-semibold">Profit</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line tabular-nums">
+            {% for cu in customers %}
+            <tr>
+              <td class="py-2.5 font-semibold">
+                <a href="?scope=all&customer={{ cu.customer|urlencode }}" class="text-applink hover:underline">
+                  {{ cu.customer }}
+                </a>
+              </td>
+              <td class="py-2.5 text-right font-medium">{{ cu.bill_count }}</td>
+              <td class="py-2.5 text-right font-medium">{{ cu.sales|inr }}</td>
+              <td class="py-2.5 text-right font-bold {% if cu.profit < 0 %}text-loss{% else %}text-primary{% endif %}">
+                {{ cu.profit|inr }}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Complete Item-wise List -->
+  {% if all_items %}
+  <div class="card-flat p-5">
+    <h2 class="text-[20px] font-bold text-heading mb-4">Complete Item-wise Sales &amp; Profit ({{ all_items|length }} items)</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-line text-xs uppercase text-muted">
+            <th class="py-2 text-left font-semibold">Bill No.</th>
+            <th class="py-2 text-left font-semibold">Date</th>
+            <th class="py-2 text-left font-semibold">Product</th>
+            <th class="py-2 text-left font-semibold">Category</th>
+            <th class="py-2 text-right font-semibold">Qty</th>
+            <th class="py-2 text-right font-semibold">CP</th>
+            <th class="py-2 text-right font-semibold">SP</th>
+            <th class="py-2 text-right font-semibold">Total SP</th>
+            <th class="py-2 text-right font-semibold">Profit</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line tabular-nums">
+          {% for it in all_items %}
+          <tr>
+            <td class="py-2 font-semibold text-heading">{{ it.bill.bill_number }}</td>
+            <td class="py-2 text-xs text-muted">{% if it.bill.bill_date %}{{ it.bill.bill_date|date:"d-m-Y" }}{% else %}-{% endif %}</td>
+            <td class="py-2 font-medium text-heading">
+              {{ it.line.raw_description }}
+              {% if it.line.full_size_note %}<span class="text-xs text-muted">[{{ it.line.full_size_note }}]</span>{% endif %}
+            </td>
+            <td class="py-2 text-xs font-semibold text-body">{{ it.line.category }}</td>
+            <td class="py-2 text-right">{{ it.line.quantity|floatformat:2 }} {{ it.line.unit }}</td>
+            <td class="py-2 text-right">{{ it.line.cost_price_per_unit|inr }}</td>
+            <td class="py-2 text-right">{{ it.line.selling_price|inr }}</td>
+            <td class="py-2 text-right">{{ it.line.line_amount|inr }}</td>
+            <td class="py-2 text-right font-bold {% if it.profit.is_pending %}text-muted{% elif it.profit.is_loss %}text-loss{% else %}text-primary{% endif %}">
+              {% if it.profit.is_pending %}Pending{% elif it.profit.is_loss %}LOSS {{ it.profit.line_profit|inr }}{% else %}{{ it.profit.line_profit|inr }}{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Per-Bill Report Cards -->
+  <div class="space-y-4">
+    <h2 class="text-[24px] font-bold text-heading">Bill-wise Breakdown</h2>
+    {% for row in bill_rows %}
+    <article class="card-flat p-4 sm:p-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line mb-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h3 class="text-[20px] font-bold text-heading">EST. No. {{ row.bill.bill_number }}</h3>
+            {% if not row.profit.is_excluded_from_totals %}
+              <span class="px-2.5 py-0.5 rounded-[4px] bg-mint-100 text-forest text-xs font-bold">FINAL</span>
+            {% else %}
+              <a href="{% if row.bill.status != 'Verified' or row.bill.is_duplicate_conflict %}{% url 'review_page' %}?mode=single&bill_id={{ row.bill.id }}{% else %}{% url 'cost_entry_page' %}#bill-card-{{ row.bill.id }}{% endif %}"
+                 class="px-2.5 py-0.5 rounded-[4px] bg-red-50 border border-loss text-loss hover:bg-red-100 text-xs font-bold inline-block">
+                EXCLUDED: {{ row.profit.exclusion_reason }} &rarr;
+              </a>
+            {% endif %}
+          </div>
+          <p class="text-xs text-muted mt-1">
+            Date: {% if row.bill.bill_date %}{{ row.bill.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %}
+            {% if row.bill.customer_name %} · {{ row.bill.customer_name }}{% endif %}
+          </p>
+        </div>
+        <div class="flex items-center gap-3">
+          <a href="{% url 'print_bill' row.bill.id %}" target="_blank" class="btn-outline text-xs">
+            Print / Save PDF (Owner)
+          </a>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-line text-xs uppercase text-muted">
+              <th class="py-2 text-left font-semibold">Item</th>
+              <th class="py-2 text-right font-semibold">Qty</th>
+              <th class="py-2 text-right font-semibold">CP</th>
+              <th class="py-2 text-right font-semibold">SP</th>
+              <th class="py-2 text-right font-semibold">Total SP</th>
+              <th class="py-2 text-right font-semibold">Profit</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line tabular-nums">
+            {% for line in row.bill.lines.all %}
+            {% with lp=row.profit.line_map|get_item:line.id %}
+            <tr>
+              <td class="py-2 font-medium text-heading">{{ line.raw_description }}</td>
+              <td class="py-2 text-right">{{ line.quantity|floatformat:2 }} {{ line.unit }}</td>
+              <td class="py-2 text-right">{{ line.cost_price_per_unit|inr }}</td>
+              <td class="py-2 text-right">{{ line.selling_price|inr }}</td>
+              <td class="py-2 text-right">{{ line.line_amount|inr }}</td>
+              <td class="py-2 text-right font-bold {% if lp.is_pending %}text-muted{% elif lp.is_loss %}text-loss{% else %}text-primary{% endif %}">
+                {% if lp.is_pending %}Pending{% elif lp.is_loss %}LOSS {{ lp.line_profit|inr }}{% else %}{{ lp.line_profit|inr }}{% endif %}
+              </td>
+            </tr>
+            {% endwith %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-4 pt-3 border-t border-line flex flex-wrap justify-between items-center gap-3 text-sm tabular-nums">
+        <div class="text-xs text-muted space-x-3">
+          <span>Goods Sales: <strong>{{ row.profit.goods_sales|inr }}</strong></span>
+          <span>Round-off: <strong>{{ row.bill.round_off|inr }}</strong></span>
+          {% if row.bill.freight_charged > 0 %}
+            <span>Freight: <strong>{{ row.bill.freight_charged|inr }}</strong>
+              {% if row.profit.freight_status_note %}
+                ({{ row.profit.freight_status_note }})
+              {% else %}
+                - Cost {{ row.bill.actual_freight_cost|inr }} = {{ row.profit.freight_profit|inr }}
+              {% endif %}
+            </span>
+          {% endif %}
+        </div>
+        <div class="text-right">
+          {% if row.profit.is_pending %}
+            <span class="text-base font-bold text-muted">Net Profit: Pending</span>
+          {% else %}
+            <span class="text-base font-bold {% if row.profit.has_loss %}text-loss{% else %}text-primary{% endif %}">
+              Net Profit: {{ row.profit.net_profit|inr }} ({{ row.profit.margin_pct }}%)
+            </span>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

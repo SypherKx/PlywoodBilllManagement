@@ -1,0 +1,271 @@
+{% extends "bills/base.html" %}
+{% load indian_format %}
+{% block title %}Review Bills — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}{{ batch.label }} · {{ today_str }}{% endblock %}
+{% block band_title %}Review Extracted Bills{% endblock %}
+
+{% block band_action %}
+<a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-sm">Next: Enter Cost (CP) &rarr;</a>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  {% if batch_pdfs %}
+  <!-- Review Mode & Individual PDF / Person Selector -->
+  <div class="card-flat p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="get" class="inline-flex items-center gap-2">
+        <label for="pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">PDF / Person:</label>
+        <select id="pdf_filter" name="pdf_id" onchange="this.form.submit()"
+                class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading">
+          <option value="">All PDFs in Batch</option>
+          {% for p in batch_pdfs %}
+          <option value="{{ p.id }}" {% if selected_pdf and selected_pdf.id == p.id %}selected{% endif %}>
+            {{ p.original_filename }} ({{ p.bills.count }} bills)
+          </option>
+          {% endfor %}
+        </select>
+      </form>
+
+      <a href="?mode=single{% if selected_pdf %}&pdf_id={{ selected_pdf.id }}{% endif %}"
+         class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] text-xs font-bold border {% if mode == 'single' %}bg-primary text-white border-primary{% else %}bg-white text-body border-cardborder hover:border-primary{% endif %}">
+        One-by-One
+      </a>
+      <a href="?mode=batch{% if selected_pdf %}&pdf_id={{ selected_pdf.id }}{% endif %}"
+         class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] text-xs font-bold border {% if mode == 'batch' %}bg-primary text-white border-primary{% else %}bg-white text-body border-cardborder hover:border-primary{% endif %}">
+        All Together ({{ total_bills }})
+      </a>
+    </div>
+
+    {% if mode == 'single' and selected_bill %}
+    <div class="flex flex-wrap items-center gap-2">
+      {% if prev_bill_id %}
+      <a href="?mode=single&bill_id={{ prev_bill_id }}{% if selected_pdf %}&pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs">&larr; Prev</a>
+      {% endif %}
+      <form method="get" class="inline">
+        <input type="hidden" name="mode" value="single" />
+        {% if selected_pdf %}<input type="hidden" name="pdf_id" value="{{ selected_pdf.id }}" />{% endif %}
+        <label for="jump_bill" class="sr-only">Select Bill</label>
+        <select id="jump_bill" name="bill_id" onchange="this.form.submit()"
+                class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading">
+          {% for b in all_bills %}
+          <option value="{{ b.id }}" {% if b.id == selected_bill.id %}selected{% endif %}>
+            #{{ forloop.counter }}/{{ total_bills }} — EST {{ b.bill_number }} ({{ b.status }})
+          </option>
+          {% endfor %}
+        </select>
+      </form>
+      {% if next_bill_id %}
+      <a href="?mode=single&bill_id={{ next_bill_id }}{% if selected_pdf %}&pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs">Next &rarr;</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if not bills %}
+  <div class="card-flat p-8 text-center">
+    <p class="text-base font-semibold text-heading mb-2">No bills found in this batch.</p>
+    <a href="{% url 'upload_page' %}" class="btn-primary inline-block mt-2">UPLOAD PDFs</a>
+  </div>
+  {% endif %}
+
+  {% for bill in bills %}
+  <article class="card-flat p-4 sm:p-6">
+    <!-- Bill Status Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-line mb-4">
+      <div>
+        <div class="flex items-center gap-3 flex-wrap">
+          <h2 class="text-[20px] font-bold text-heading">EST. No. {{ bill.bill_number }}</h2>
+          {% if bill.status == 'Verified' and not bill.is_duplicate_conflict %}
+            <span class="px-3 py-1 rounded-[4px] bg-mint-100 text-forest text-xs font-bold uppercase">
+              &#10003; Verified
+            </span>
+          {% else %}
+            <span class="px-3 py-1 rounded-[4px] bg-red-50 text-loss border border-loss text-xs font-bold uppercase">
+              &#9888; Needs Review
+            </span>
+          {% endif %}
+          {% if not bill.is_active %}
+            <span class="px-2.5 py-1 rounded-[4px] bg-tint text-muted text-xs font-semibold">Inactive Duplicate</span>
+          {% endif %}
+        </div>
+        <p class="text-xs text-muted mt-1">
+          File: {{ bill.source_file }} · Page {{ bill.source_pages|join:", " }}
+          {% if bill.qty_summary %}
+            · Qty: {% for q in bill.qty_summary %}{{ q.qty }} {{ q.unit }}{% if not forloop.last %} / {% endif %}{% endfor %}
+          {% endif %}
+        </p>
+      </div>
+      <div class="text-right tabular-nums">
+        <span class="text-xs text-muted block">Grand Total</span>
+        <span class="text-[20px] font-bold text-heading">{{ bill.grand_total|inr }}</span>
+      </div>
+    </div>
+
+    <!-- Review Reasons / Duplicate Conflict Banner -->
+    {% if bill.is_duplicate_conflict %}
+    <div class="mb-4 p-4 rounded-[8px] bg-red-50 border border-loss flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="text-sm text-loss font-semibold">
+        Duplicate Conflict: EST. No. {{ bill.bill_number }} ({{ bill.financial_year }}) already exists with different details. Choose which bill is correct.
+      </div>
+      <form method="post" action="{% url 'resolve_duplicate' bill.id %}">
+        {% csrf_token %}
+        <button type="submit" class="btn-outline text-xs">Keep This Bill Active</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if bill.review_reasons %}
+    <div class="mb-4 p-3 rounded-[8px] bg-red-50 border border-loss text-loss text-sm">
+      <p class="font-bold mb-1">Items Requiring Attention:</p>
+      <ul class="list-disc pl-5 space-y-0.5">
+        {% for r in bill.review_reasons %}
+        <li>{{ r }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <!-- Side-by-side: Editable Bill Form (Left) + Source PDF Page (Right on desktop, Below on mobile) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <form method="post" action="{% url 'save_bill_review' bill.id %}" class="lg:col-span-7 space-y-4">
+        {% csrf_token %}
+        <input type="hidden" name="review_mode" value="{{ mode }}" />
+        {% if selected_pdf %}<input type="hidden" name="review_pdf_id" value="{{ selected_pdf.id }}" />{% endif %}
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="bn_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">EST. No.</label>
+            <input id="bn_{{ bill.id }}" name="bill_number" type="text" value="{{ bill.bill_number }}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm" />
+          </div>
+          <div>
+            <label for="bd_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">Dated</label>
+            <input id="bd_{{ bill.id }}" name="bill_date" type="date"
+                   value="{% if bill.bill_date %}{{ bill.bill_date|date:'Y-m-d' }}{% endif %}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm" />
+          </div>
+          <div>
+            <label for="cn_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">Customer</label>
+            <input id="cn_{{ bill.id }}" name="customer_name" type="text" value="{{ bill.customer_name }}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm" />
+          </div>
+        </div>
+
+        <!-- Line Items -->
+        <div class="space-y-2">
+          <p class="text-xs font-bold uppercase tracking-wider text-muted">Items</p>
+          {% for line in bill.lines.all %}
+          <div class="p-3 rounded-[8px] border {% if line.needs_review %}border-loss bg-red-50/40{% else %}border-line bg-tint/50{% endif %} space-y-2">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label for="desc_{{ line.id }}" class="block text-xs font-semibold text-heading">
+                  #{{ line.serial_no }} Description {% if line.is_truncated %}<span class="text-loss">(Cut-off)</span>{% endif %}
+                </label>
+                <span class="text-xs font-bold tabular-nums {% if line.cost_price_per_unit is not None %}text-primary{% else %}text-muted{% endif %}">
+                  {% if line.cost_price_per_unit is not None %}
+                    Employee CP: {{ line.cost_price_per_unit|inr }}
+                  {% else %}
+                    CP: Pending
+                  {% endif %}
+                </span>
+              </div>
+              <input id="desc_{{ line.id }}" name="line_{{ line.id }}_raw_description" type="text"
+                     value="{{ line.raw_description }}"
+                     class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] bg-white text-sm" />
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label for="qty_{{ line.id }}" class="block text-xs font-semibold text-muted mb-1">Qty ({{ line.unit }})</label>
+                <input id="qty_{{ line.id }}" name="line_{{ line.id }}_quantity" type="text"
+                       value="{{ line.quantity|floatformat:2 }}"
+                       class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] bg-white text-sm text-right tabular-nums" />
+              </div>
+              <div>
+                <label for="sp_{{ line.id }}" class="block text-xs font-semibold text-muted mb-1">Price (SP)</label>
+                <input id="sp_{{ line.id }}" name="line_{{ line.id }}_selling_price" type="text"
+                       value="{{ line.selling_price }}"
+                       class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] bg-white text-sm text-right tabular-nums" />
+              </div>
+              <div>
+                <label for="disc_{{ line.id }}" class="block text-xs font-semibold text-muted mb-1">Disc.</label>
+                <input id="disc_{{ line.id }}" name="line_{{ line.id }}_discount" type="text"
+                       value="{{ line.discount }}"
+                       class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] bg-white text-sm text-right tabular-nums" />
+              </div>
+              <div>
+                <label for="amt_{{ line.id }}" class="block text-xs font-semibold text-muted mb-1">Amount</label>
+                <input id="amt_{{ line.id }}" name="line_{{ line.id }}_line_amount" type="text"
+                       value="{{ line.line_amount }}"
+                       class="w-full min-h-[44px] px-2.5 py-2 border border-cardborder rounded-[4px] bg-white text-sm text-right tabular-nums" />
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <!-- Footer Totals (including CGST & SGST) -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-line">
+          <div>
+            <label for="cgst_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">CGST</label>
+            <input id="cgst_{{ bill.id }}" name="cgst_amount" type="text" value="{{ bill.cgst_amount }}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm text-right tabular-nums" />
+          </div>
+          <div>
+            <label for="sgst_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">SGST</label>
+            <input id="sgst_{{ bill.id }}" name="sgst_amount" type="text" value="{{ bill.sgst_amount }}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm text-right tabular-nums" />
+          </div>
+          <div>
+            <label for="fr_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">Freight</label>
+            <input id="fr_{{ bill.id }}" name="freight_charged" type="text" value="{{ bill.freight_charged }}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm text-right tabular-nums" />
+          </div>
+          <div>
+            <label for="ro_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">Round Off</label>
+            <input id="ro_{{ bill.id }}" name="round_off" type="text" value="{{ bill.round_off }}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm text-right tabular-nums" />
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label for="gt_{{ bill.id }}" class="block text-xs font-semibold text-heading mb-1">Grand Total</label>
+            <input id="gt_{{ bill.id }}" name="grand_total" type="text" value="{{ bill.grand_total }}"
+                   class="w-full min-h-[44px] px-3 py-2 border border-cardborder rounded-[4px] text-sm text-right tabular-nums font-bold" />
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+          <label class="inline-flex items-center gap-2 text-sm font-medium text-heading cursor-pointer min-h-[44px]">
+            <input type="checkbox" name="confirm_verified" value="1" class="min-w-[20px] min-h-[20px]"
+                   {% if bill.owner_confirmed %}checked{% endif %} />
+            <span>I have verified this bill — mark as Verified</span>
+          </label>
+          <button type="submit" class="btn-outline text-sm">Save Changes</button>
+        </div>
+      </form>
+
+      <!-- Source PDF Page Preview -->
+      <div class="lg:col-span-5 space-y-3">
+        <p class="text-xs font-bold uppercase tracking-wider text-muted">Source PDF Page</p>
+        {% for pnum in bill.source_pages %}
+        <div class="border border-cardborder rounded-[8px] overflow-hidden bg-tint">
+          <div class="px-3 py-1.5 bg-white border-b border-line text-xs font-semibold text-muted">
+            Page {{ pnum }}
+          </div>
+          <img src="{% url 'render_pdf_page_png' bill.id pnum %}"
+               alt="Bill {{ bill.bill_number }} source page {{ pnum }}"
+               loading="lazy"
+               class="w-full h-auto block" />
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+
+  {% if bills %}
+  <div class="flex justify-end">
+    <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary">NEXT: ENTER COST (CP) &rarr;</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
