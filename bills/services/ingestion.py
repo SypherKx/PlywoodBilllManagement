@@ -70,9 +70,9 @@ def ingest_pdf_bytes(
     if not dest_path.exists():
         dest_path.write_bytes(file_bytes)
 
-    # Check if exact same PDF file was already processed
-    existing_pdf = UploadedPdf.objects.filter(file_hash=file_hash, status="completed").first()
-    if existing_pdf:
+    # Check if exact same PDF file was already processed in THIS batch
+    existing_pdf_in_same_batch = batch.pdfs.filter(file_hash=file_hash, status="completed").first()
+    if existing_pdf_in_same_batch:
         dup_pdf = UploadedPdf.objects.create(
             batch=batch,
             uploaded_by=uploaded_by,
@@ -80,15 +80,16 @@ def ingest_pdf_bytes(
             file_hash=file_hash,
             storage_path=rel_path,
             file_size_bytes=len(file_bytes),
-            page_count=existing_pdf.page_count,
+            page_count=existing_pdf_in_same_batch.page_count,
             status="duplicate",
-            error_message="This PDF was already uploaded — skipped to prevent double counting.",
+            error_message="This PDF was already uploaded in this batch — skipped to prevent double counting.",
         )
         return dup_pdf, {
             "status": "duplicate",
             "message": dup_pdf.error_message,
             "bills_created": 0,
             "skipped_duplicates": 0,
+            "existing_pdf_id": existing_pdf_in_same_batch.id,
         }
 
     # Check password protection & page count
@@ -170,7 +171,7 @@ def ingest_pdf_bytes(
                 amount_in_words=pb.amount_in_words,
                 qty_summary=pb.qty_summary,
                 content_hash="",
-                is_active=True,
+                is_active=False,
             )
             bill.save()
 
@@ -223,23 +224,43 @@ def ingest_pdf_bytes(
                 .first()
             )
             if existing_active is not None:
-                if existing_active.content_hash == new_hash:
-                    # Identical duplicate -> delete newly created copy, do not double count
-                    bill.delete()
-                    skipped_duplicates += 1
-                    continue
+                if existing_active.batch_id == batch.id:
+                    if existing_active.content_hash == new_hash:
+                        # Identical duplicate within same batch -> delete newly created copy, do not double count
+                        bill.delete()
+                        skipped_duplicates += 1
+                        continue
+                    else:
+                        # Same bill number, different content in same batch -> keep inactive & mark conflict on both
+                        bill.is_active = False
+                        bill.is_duplicate_conflict = True
+                        bill.duplicate_of = existing_active
+                        bill.save(update_fields=["is_active", "is_duplicate_conflict", "duplicate_of"])
+
+                        existing_active.is_duplicate_conflict = True
+                        existing_active.save(update_fields=["is_duplicate_conflict"])
+                        validate_bill(existing_active, ledger_objs)
+                        conflicts += 1
                 else:
-                    # Same bill number, different content -> keep inactive & mark conflict on both
-                    bill.is_active = False
-                    bill.is_duplicate_conflict = True
-                    bill.duplicate_of = existing_active
-                    bill.save(update_fields=["is_active", "is_duplicate_conflict", "duplicate_of"])
+                    # Bill was previously active in an older batch. Deactivate older copy so current batch copy is active.
+                    existing_active.is_active = False
+                    existing_active.save(update_fields=["is_active"])
+                    # Carry forward any previously entered cost prices or size notes
+                    for pline in bill.lines.all():
+                        old_line = existing_active.lines.filter(raw_description=pline.raw_description).first()
+                        if old_line and old_line.cost_price_per_unit is not None:
+                            pline.cost_price_per_unit = old_line.cost_price_per_unit
+                            pline.is_prefilled_cost = True
+                            if old_line.full_size_note:
+                                pline.full_size_note = old_line.full_size_note
+                            pline.save(update_fields=["cost_price_per_unit", "is_prefilled_cost", "full_size_note"])
 
-                    existing_active.is_duplicate_conflict = True
-                    existing_active.save(update_fields=["is_duplicate_conflict"])
-                    validate_bill(existing_active, ledger_objs)
-                    conflicts += 1
+            # Activate bill if it is not a conflict
+            if not bill.is_duplicate_conflict:
+                bill.is_active = True
 
+            bill.content_hash = new_hash
+            bill.save(update_fields=["is_active", "content_hash"])
             validate_bill(bill, ledger_objs, pb.parse_warnings)
             bills_created += 1
 

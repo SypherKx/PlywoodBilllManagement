@@ -240,19 +240,20 @@
           statusBadge.className = 'px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest';
           statusBadge.textContent = `OK: ${data.bills_created} bill(s) extracted`;
         }
+        const targetPdfId = (data.status === 'duplicate' && data.existing_pdf_id) ? data.existing_pdf_id : data.pdf_id;
+        if (targetPdfId) {
+          const revLink = document.createElement('a');
+          {% if is_master_admin %}
+          revLink.href = `/review/?pdf_id=${targetPdfId}`;
+          revLink.textContent = data.status === 'duplicate' ? 'View Existing Bills' : 'Review This PDF';
+          {% else %}
+          revLink.href = `/cost/?pdf_id=${targetPdfId}`;
+          revLink.textContent = data.status === 'duplicate' ? 'Enter Cost (Existing)' : 'Enter Cost (CP)';
+          {% endif %}
+          revLink.className = 'px-3 py-1.5 min-h-[44px] inline-flex items-center rounded-[8px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold';
+          statusWrap.appendChild(revLink);
+        }
         if (data.pdf_id) {
-          if (data.status !== 'duplicate') {
-            const revLink = document.createElement('a');
-            {% if is_master_admin %}
-            revLink.href = `/review/?pdf_id=${data.pdf_id}`;
-            revLink.textContent = 'Review This PDF';
-            {% else %}
-            revLink.href = `/cost/?pdf_id=${data.pdf_id}`;
-            revLink.textContent = 'Enter Cost (CP)';
-            {% endif %}
-            revLink.className = 'px-3 py-1.5 min-h-[44px] inline-flex items-center rounded-[8px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold';
-            statusWrap.appendChild(revLink);
-          }
           const delForm = document.createElement('form');
           delForm.method = 'post';
           delForm.action = `/pdfs/${data.pdf_id}/delete/`;

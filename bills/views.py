@@ -204,6 +204,7 @@ def upload_single_pdf(request: HttpRequest) -> JsonResponse:
     try:
         file_bytes = uploaded_file.read()
         pdf_rec, summary = ingest_pdf_bytes(batch, uploaded_file.name, file_bytes, uploaded_by=request.user)
+        request.session["selected_pdf_id"] = pdf_rec.id
         return JsonResponse(
             {
                 "ok": True,
@@ -494,9 +495,10 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
         .order_by("bill_date", "bill_number", "id")
     )
     if selected_pdf:
-        bills_qs = bills_qs.filter(uploaded_pdf=selected_pdf)
-
-    bills = list(bills_qs)
+        filtered_bills = list(bills_qs.filter(uploaded_pdf=selected_pdf))
+        bills = filtered_bills if filtered_bills else list(bills_qs)
+    else:
+        bills = list(bills_qs)
     all_products = list(Product.objects.all())
 
     bill_cards = []
