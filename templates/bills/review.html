@@ -125,16 +125,34 @@
       </div>
     </div>
 
-    <!-- Review Reasons / Duplicate Conflict Banner -->
+    <!-- Security & Audit Alert: Duplicate / Re-upload Banner -->
     {% if bill.is_duplicate_conflict %}
-    <div class="mb-4 p-4 rounded-[8px] bg-red-50 border border-loss flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <div class="text-sm text-loss font-semibold">
-        Duplicate Conflict: EST. No. {{ bill.bill_number }} ({{ bill.financial_year }}) already exists with different details. Choose which bill is correct.
+    <div class="mb-4 p-4 rounded-[10px] bg-red-50 border-2 border-loss flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div>
+        <div class="flex items-center gap-2 text-loss font-bold text-sm">
+          <span>&#9888;</span> Security &amp; Audit Alert: Duplicate / Re-uploaded Bill Detected
+        </div>
+        <p class="text-xs sm:text-sm text-body mt-1">
+          EST. No. <strong>{{ bill.bill_number }}</strong> ({{ bill.financial_year }}) was already uploaded
+          {% if bill.duplicate_of %}
+            on <strong>{{ bill.duplicate_of.bill_date|default:bill.duplicate_of.created_at|date:"d-m-Y" }}</strong>
+            in <strong>{{ bill.duplicate_of.batch.label }}</strong> (File: <em>{{ bill.duplicate_of.source_file }}</em>).
+          {% else %}
+            previously in another batch.
+          {% endif %}
+          <span class="block mt-0.5 text-loss font-semibold">
+            This bill is quarantined and excluded from business profits until verified. Confirm with your employee before approving.
+          </span>
+        </p>
       </div>
-      <form method="post" action="{% url 'resolve_duplicate' bill.id %}">
-        {% csrf_token %}
-        <button type="submit" class="btn-outline text-xs">Keep This Bill Active</button>
-      </form>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <form method="post" action="{% url 'resolve_duplicate' bill.id %}">
+          {% csrf_token %}
+          <button type="submit" class="btn-primary text-xs py-2 px-3 shadow-sm">
+            Approve This Bill (Replace Previous)
+          </button>
+        </form>
+      </div>
     </div>
     {% endif %}
 

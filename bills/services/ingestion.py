@@ -225,28 +225,21 @@ def ingest_pdf_bytes(
                 .first()
             )
             if existing_active is not None:
-                if existing_active.batch_id == batch.id:
-                    if existing_active.content_hash == new_hash:
-                        # Identical duplicate within same batch -> delete newly created copy, do not double count
-                        bill.delete()
-                        skipped_duplicates += 1
-                        continue
-                    else:
-                        # Same bill number, different content in same batch -> keep inactive & mark conflict on both
-                        bill.is_active = False
-                        bill.is_duplicate_conflict = True
-                        bill.duplicate_of = existing_active
-                        bill.save(update_fields=["is_active", "is_duplicate_conflict", "duplicate_of"])
-
-                        existing_active.is_duplicate_conflict = True
-                        existing_active.save(update_fields=["is_duplicate_conflict"])
-                        validate_bill(existing_active, ledger_objs)
-                        conflicts += 1
+                if existing_active.batch_id == batch.id and existing_active.content_hash == new_hash:
+                    # Identical duplicate within same batch -> delete newly created copy, do not double count
+                    bill.delete()
+                    skipped_duplicates += 1
+                    continue
                 else:
-                    # Bill was previously active in an older batch. Deactivate older copy so current batch copy is active.
-                    existing_active.is_active = False
-                    existing_active.save(update_fields=["is_active"])
-                    # Carry forward any previously entered cost prices or size notes
+                    # Bill was already uploaded earlier (either in another batch or with different details).
+                    # Security & Audit Rule: Do NOT silently deactivate or replace the original bill.
+                    # Quarantine this new bill, link it, and flag it for Master Admin review.
+                    bill.is_active = False
+                    bill.is_duplicate_conflict = True
+                    bill.duplicate_of = existing_active
+                    bill.status = "Needs Review"
+
+                    # Carry forward any previously entered cost prices or size notes as draft baseline
                     for pline in bill.lines.all():
                         old_line = existing_active.lines.filter(raw_description=pline.raw_description).first()
                         if old_line and old_line.cost_price_per_unit is not None:
@@ -255,6 +248,24 @@ def ingest_pdf_bytes(
                             if old_line.full_size_note:
                                 pline.full_size_note = old_line.full_size_note
                             pline.save(update_fields=["cost_price_per_unit", "is_prefilled_cost", "full_size_note"])
+
+                    orig_date = (
+                        existing_active.bill_date.strftime("%d-%m-%Y")
+                        if existing_active.bill_date
+                        else existing_active.created_at.strftime("%d-%m-%Y")
+                    )
+                    audit_msg = (
+                        f"Security & Audit Alert: EST. No. {bill.bill_number} was already uploaded on {orig_date} "
+                        f"in {existing_active.batch.label} (Source: {existing_active.source_file}). "
+                        f"Confirm with employee why this was re-uploaded before approving."
+                    )
+                    if audit_msg not in bill.review_reasons:
+                        bill.review_reasons.append(audit_msg)
+
+                    existing_active.is_duplicate_conflict = True
+                    existing_active.save(update_fields=["is_duplicate_conflict"])
+                    validate_bill(existing_active, ledger_objs)
+                    conflicts += 1
 
             # Activate bill if it is not a conflict
             if not bill.is_duplicate_conflict:

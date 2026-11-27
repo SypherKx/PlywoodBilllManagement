@@ -117,7 +117,25 @@
             {% if card.bill.customer_name %} · {{ card.bill.customer_name }}{% endif %}
           </span>
         </h2>
-        {% if card.bill.status != 'Verified' %}
+        {% if card.bill.is_duplicate_conflict %}
+          <div class="mt-2 p-2.5 rounded-[6px] bg-red-50 border border-loss text-xs text-loss">
+            <span class="font-bold">&#9888; Security Alert: Duplicate Bill Detected.</span>
+            EST. No. <strong>{{ card.bill.bill_number }}</strong> was previously uploaded
+            {% if card.bill.duplicate_of %}
+              on <strong>{{ card.bill.duplicate_of.bill_date|default:card.bill.duplicate_of.created_at|date:"d-m-Y" }}</strong>
+              in <strong>{{ card.bill.duplicate_of.batch.label }}</strong> (File: <em>{{ card.bill.duplicate_of.source_file }}</em>).
+            {% else %}
+              on an earlier date.
+            {% endif %}
+            <span class="block mt-0.5 font-medium">
+              {% if is_master_admin %}
+                This bill is quarantined and excluded from profit totals until confirmed in Review.
+              {% else %}
+                Enter purchase costs as usual. Master Admin will verify why this bill was re-uploaded.
+              {% endif %}
+            </span>
+          </div>
+        {% elif card.bill.status != 'Verified' %}
         <p class="text-xs font-semibold text-loss mt-1">&#9888; Needs Review — Excluded from final totals until verified.</p>
         {% endif %}
       </div>

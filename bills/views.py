@@ -283,7 +283,7 @@ def review_page(request: HttpRequest) -> HttpResponse:
     selected_pdf = _resolve_selected_pdf(request, batch)
 
     bills_qs = (
-        batch.bills.select_related("uploaded_pdf", "duplicate_of")
+        batch.bills.select_related("uploaded_pdf", "duplicate_of__batch")
         .prefetch_related("lines")
         .order_by("id")
     )
@@ -489,7 +489,8 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
     selected_pdf = _resolve_selected_pdf(request, batch)
 
     bills_qs = (
-        batch.bills.filter(is_active=True)
+        batch.bills.all()
+        .select_related("duplicate_of__batch")
         .prefetch_related("lines__product")
         .order_by("bill_date", "bill_number", "id")
     )
