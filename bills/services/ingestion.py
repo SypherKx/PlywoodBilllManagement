@@ -17,6 +17,7 @@ from bills.models import (
     UploadedPdf,
 )
 from bills.services.pdf_parser import compute_file_sha256, parse_pdf_file
+from bills.services.storage import save_pdf_bytes
 from bills.services.validator import compute_bill_content_hash, validate_bill
 
 logger = logging.getLogger(__name__)
@@ -63,12 +64,12 @@ def ingest_pdf_bytes(
 
     file_hash = compute_file_sha256(file_bytes)
 
-    # Save to private persistent storage
+    # Save to persistent storage (local cache + Supabase Storage if configured)
     rel_path = f"{file_hash[:2]}/{file_hash}.pdf"
-    dest_path: Path = settings.PRIVATE_STORAGE_ROOT / rel_path
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    if not dest_path.exists():
-        dest_path.write_bytes(file_bytes)
+    try:
+        dest_path = save_pdf_bytes(rel_path, file_bytes)
+    except RuntimeError as exc:
+        raise PdfUploadError(str(exc)) from exc
 
     # Check if exact same PDF file was already processed in THIS batch
     existing_pdf_in_same_batch = batch.pdfs.filter(file_hash=file_hash, status="completed").first()

@@ -21,6 +21,12 @@ ALLOWED_HOSTS = [
     if h.strip()
 ]
 
+CSRF_TRUSTED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if o.strip()
+]
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -65,9 +71,18 @@ WSGI_APPLICATION = "profit_tracker.wsgi.application"
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL:
+    is_remote_db = "localhost" not in DATABASE_URL and "127.0.0.1" not in DATABASE_URL
+    is_pooler = ":6543" in DATABASE_URL or "pooler.supabase.com" in DATABASE_URL
     DATABASES = {
-        "default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=0 if is_pooler else 600,
+            conn_health_checks=True,
+            ssl_require=is_remote_db,
+        )
     }
+    if is_pooler:
+        DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 else:
     DATABASES = {
         "default": {
@@ -99,8 +114,9 @@ LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/login/"
 
-# Security cookies in production
+# Security cookies & proxy headers in production
 if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_HTTPONLY = True
@@ -109,11 +125,15 @@ if not DEBUG:
 
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 7  # 7 days
 
-# Private persistent storage for PDFs (outside webroot)
+# Private persistent storage for PDFs (local cache + optional Supabase Storage)
 PRIVATE_STORAGE_ROOT = Path(
     os.environ.get("PRIVATE_STORAGE_ROOT", str(BASE_DIR / "private_storage"))
 )
 PRIVATE_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+SUPABASE_STORAGE_BUCKET = os.environ.get("SUPABASE_STORAGE_BUCKET", "showroom-pdfs").strip()
 
 # Upload & PDF limits
 MAX_PDF_SIZE_MB = int(os.environ.get("MAX_PDF_SIZE_MB", "25"))

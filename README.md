@@ -79,3 +79,26 @@ A role-based, ERP-grade Bill & Profit Tracking web application designed for plyw
    ```bash
    pytest -v
    ```
+
+---
+
+## ☁️ Production & Supabase Setup
+
+This project is pre-configured for **Supabase PostgreSQL** and **Supabase Storage**:
+
+1. **Create `.env`** from `.env.example`:
+   ```bash
+   cp .env.example .env
+   ```
+2. **Database (`DATABASE_URL`)**:
+   - In Supabase Dashboard -> **Project Settings** -> **Database**, copy the Connection String (URI).
+   - Both Direct (`5432`) and Transaction Pooler (`6543`) URLs are automatically supported (`sslmode=require` and `DISABLE_SERVER_SIDE_CURSORS` are configured automatically).
+3. **PDF Cloud Storage (Optional but recommended for cloud servers)**:
+   - In Supabase Dashboard -> **Storage**, create a private bucket named `showroom-pdfs`.
+   - Add `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET=showroom-pdfs` to `.env`.
+   - Uploaded PDFs are automatically synced to Supabase Storage and cached locally on demand.
+4. **Migrate & Run**:
+   ```bash
+   python manage.py migrate
+   ```
+

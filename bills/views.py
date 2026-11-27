@@ -40,6 +40,7 @@ from bills.services.excel_export import generate_excel_report
 from bills.services.indian_numbers import financial_year_for_date, parse_indian_decimal, quantize_money
 from bills.services.ingestion import PdfUploadError, ingest_pdf_bytes
 from bills.services.profit import compute_bill_profit
+from bills.services.storage import delete_pdf_file, ensure_local_pdf
 from bills.services.validator import validate_bill
 
 
@@ -250,9 +251,7 @@ def delete_uploaded_pdf(request: HttpRequest, pdf_id: int) -> HttpResponse:
                 validate_bill(remaining[0], list(remaining[0].uploaded_pdf.ledger_entries.all()))
 
     if not UploadedPdf.objects.filter(file_hash=file_hash).exists():
-        stored_file = settings.PRIVATE_STORAGE_ROOT / storage_path
-        if stored_file.exists():
-            stored_file.unlink()
+        delete_pdf_file(storage_path)
 
     messages.success(request, f"Removed '{filename}' and its extracted bills from this batch.")
     return redirect("upload_page")
@@ -347,8 +346,8 @@ def review_page(request: HttpRequest) -> HttpResponse:
 @require_GET
 def render_pdf_page_png(request: HttpRequest, bill_id: int, page_num: int) -> HttpResponse:
     bill = get_object_or_404(Bill, id=bill_id)
-    pdf_path = settings.PRIVATE_STORAGE_ROOT / bill.uploaded_pdf.storage_path
-    if not pdf_path.exists():
+    pdf_path = ensure_local_pdf(bill.uploaded_pdf.storage_path)
+    if pdf_path is None or not pdf_path.exists():
         return HttpResponse(status=404)
 
     cache_dir = settings.PRIVATE_STORAGE_ROOT / "page_cache" / bill.uploaded_pdf.file_hash
