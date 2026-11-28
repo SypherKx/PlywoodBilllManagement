@@ -12,7 +12,7 @@ class ShowroomSetting(models.Model):
         ("without_gst", "Both SP and CP exclude GST"),
     ]
 
-    showroom_name = models.CharField(max_length=128, default="Plywood Showroom")
+    showroom_name = models.CharField(max_length=128, default="Plywood Center")
     tax_basis = models.CharField(max_length=32, choices=TAX_BASIS_CHOICES, default="unset")
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -12,25 +12,39 @@
 {% block content %}
 <div class="space-y-6">
   <div class="card-flat p-5">
-    <h2 class="text-[20px] font-bold text-heading mb-4">All Upload Batches</h2>
-    {% if batches %}
-    <ul class="divide-y divide-line">
-      {% for b in batches %}
-      <li class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <p class="font-bold text-heading">{{ b.label }}</p>
-          <p class="text-xs text-muted">
-            Upload Date: {{ b.upload_date|date:"d-m-Y" }} · {{ b.pdfs.count }} PDF(s) · {{ b.bills.count }} Bill(s)
-          </p>
+    <h2 class="text-[20px] font-bold text-heading mb-4">Report &amp; Batch History (Date-wise)</h2>
+    {% if date_groups %}
+    <div class="space-y-6">
+      {% for grp in date_groups %}
+      <div class="border border-cardborder rounded-[10px] overflow-hidden">
+        <div class="px-4 py-2.5 bg-mint-50 border-b border-mint-200 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded bg-primary text-white text-xs font-bold uppercase tracking-wider">Date</span>
+            <h3 class="text-sm sm:text-base font-bold text-heading">{{ grp.date_label }}</h3>
+          </div>
+          <span class="text-xs font-semibold text-forest">{{ grp.items|length }} batch{{ grp.items|length|pluralize:"es" }}</span>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <a href="{% url 'upload_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Open Upload</a>
-          <a href="{% url 'cost_entry_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Enter Cost</a>
-          <a href="{% url 'report_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Day Report</a>
-        </div>
-      </li>
+        <ul class="divide-y divide-line px-4">
+          {% for b in grp.items %}
+          <li class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p class="font-bold text-heading">{{ b.label }}</p>
+              <p class="text-xs text-muted">
+                Date: <strong>{{ b.upload_date|date:"d-m-Y" }}</strong> · {{ b.pdfs.count }} PDF(s) · {{ b.bills.count }} Bill(s)
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <a href="{% url 'upload_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Open Upload</a>
+              <a href="{% url 'review_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Review Bills</a>
+              <a href="{% url 'report_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Day Report</a>
+              <a href="{% url 'reports_hub_page' %}?period=day&date={{ b.upload_date|date:'Y-m-d' }}" class="btn-outline text-xs">Reports Hub</a>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
       {% endfor %}
-    </ul>
+    </div>
     {% else %}
     <p class="text-sm text-muted">No batches have been created yet.</p>
     {% endif %}

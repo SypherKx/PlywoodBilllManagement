@@ -37,6 +37,9 @@ def test_employee_vs_master_admin_access_and_filters(client, tmp_path, settings)
     assert cost_page_resp.status_code == 200
     assert b"Line Profit" not in cost_page_resp.content
     assert b"Bill Net Profit" not in cost_page_resp.content
+    assert b"bg-red-100/80" in cost_page_resp.content
+    assert b"PENDING" in cost_page_resp.content
+    assert b"Upload Date" in cost_page_resp.content
 
     b394 = Bill.objects.get(bill_number="394")
     ln394 = b394.lines.first()
@@ -48,30 +51,94 @@ def test_employee_vs_master_admin_access_and_filters(client, tmp_path, settings)
     assert "line_profit" not in cp_json
     assert "bill_net_profit" not in cp_json
 
-    # 2. Employee is blocked from all Master Admin pages
-    for protected_url in ["/review/", "/report/", "/reports/", "/report/export.xlsx", "/reports/export.xlsx", "/products/", "/history/", "/backup/download/", "/setup/"]:
+    # 2. Employee can access /products/ (shared Products catalog), with missing-CP products sorted first
+    emp_prod_all = client.get("/products/")
+    assert emp_prod_all.status_code == 200
+    content_str = emp_prod_all.content.decode("utf-8")
+    assert content_str.index("CENTURY PLY 19MM BWR") < content_str.index("GREENPLY-HDHMR-PLAIN-3MM")
+
+    emp_prod_resp = client.get("/products/?q=hdhmr")
+    assert emp_prod_resp.status_code == 200
+    assert b"GREENPLY-HDHMR-PLAIN-3MM" in emp_prod_resp.content
+
+    for protected_url in ["/review/", "/report/", "/reports/", "/report/export.pdf", "/reports/export.pdf", "/history/", "/backup/download/", "/setup/"]:
         r = client.get(protected_url)
         assert r.status_code == 403, f"Expected 403 for {protected_url}, got {r.status_code}"
 
-    # 3. Master Admin logs in, enters CP, and tests PDF Profit Statement + Reports Hub (Day/Monthly/Search)
+    # 3. Master Admin logs in, sees executive overview on /, cannot access /cost/, and tests Review + Profit Statement
     client.logout()
     assert client.login(username="owner", password="ownerpass123")
-    assert client.get("/review/").status_code == 200
-    assert client.get("/cost/").status_code == 200
+    home_resp = client.get("/")
+    assert home_resp.status_code == 200
+    assert b"Uploaded PDFs" in home_resp.content
+    assert b"Unverified" in home_resp.content
+    assert b"Total Selling Price (SP)" not in home_resp.content
+
+    unv_resp = client.get("/review/?filter=unverified")
+    assert unv_resp.status_code == 200
+    assert b"Unverified PDFs" in unv_resp.content
+    assert b"Open PDF to Verify" in unv_resp.content
+
+    rev_resp = client.get("/review/")
+    assert rev_resp.status_code == 200
+    assert b"3. Enter Cost (CP)" not in rev_resp.content
+    assert b"Not Verified" in rev_resp.content
+    assert b"Overall Review Totals" in rev_resp.content
+    assert b"Total Cost Price (CP)" in rev_resp.content
+    assert b"Total Selling Price (SP)" in rev_resp.content
+
+    assert client.get("/cost/").status_code == 403
+    assert client.post(f"/lines/{ln394.id}/cost/", {"cost_price": "400.00"}).status_code == 403
 
     b415 = Bill.objects.get(bill_number="415")
     ln415 = b415.lines.first()
     ln415.cost_price_per_unit = Decimal("500.00")
     ln415.save()
 
-    # Step 4: PDF Profit Statement
+    # Updating a product's CP in /products/ preserves already-entered old bill CPs (ln394 & ln415 stay 500.00)
+    prod_hdhmr = ln394.product
+    assert prod_hdhmr is not None
+    upd_prod = client.post(
+        f"/products/{prod_hdhmr.id}/update/",
+        {
+            "category": prod_hdhmr.category,
+            "brand": prod_hdhmr.brand,
+            "thickness": prod_hdhmr.thickness,
+            "size": prod_hdhmr.size,
+            "cost_price": "525.00",
+        },
+    )
+    assert upd_prod.status_code == 302
+    prod_hdhmr.refresh_from_db()
+    assert prod_hdhmr.last_cost_price == Decimal("525.00")
+    ln394.refresh_from_db()
+    ln415.refresh_from_db()
+    assert ln394.cost_price_per_unit == Decimal("500.00")
+    assert ln415.cost_price_per_unit == Decimal("500.00")
+
+    # Step 3: PDF Profit Statement + Date-wise History
     pdf_obj = UploadedPdf.objects.filter(status="completed").first()
     stmt_resp = client.get(f"/report/?pdf_id={pdf_obj.id}")
     assert stmt_resp.status_code == 200
     assert b"PDF Profit" in stmt_resp.content
+    assert b"Upload Date:" in stmt_resp.content
 
-    # Reports Hub: Day, Monthly, Customer & Category Search
+    hist_resp = client.get("/history/")
+    assert hist_resp.status_code == 200
+    assert b"Report &amp; Batch History (Date-wise)" in hist_resp.content
+
+    # Reports Hub: Day, Weekly, Monthly, Customer & Category Search + PDF Download
     assert client.get("/reports/?period=day").status_code == 200
+    assert client.get("/reports/?period=week").status_code == 200
+    pdf_dl = client.get("/report/export.pdf")
+    assert pdf_dl.status_code == 200
+    assert pdf_dl["Content-Type"] == "application/pdf"
+    assert pdf_dl.content.startswith(b"%PDF")
+
+    hub_pdf_dl = client.get("/reports/export.pdf?period=week")
+    assert hub_pdf_dl.status_code == 200
+    assert hub_pdf_dl["Content-Type"] == "application/pdf"
+    assert hub_pdf_dl.content.startswith(b"%PDF")
     month_resp = client.get("/reports/?period=month&month=2026-10")
     assert month_resp.status_code == 200
     assert b"8,714.88" in month_resp.content
@@ -82,10 +149,14 @@ def test_employee_vs_master_admin_access_and_filters(client, tmp_path, settings)
     assert b"Test Timber Mart" in cust_resp.content
     assert b"715.00" in cust_resp.content
 
-    cat_resp = client.get("/reports/?period=search&category=HDHMR")
+    cat_resp = client.get("/reports/?period=search&category=hdhmr")
     assert cat_resp.status_code == 200
     assert b"HDHMR" in cat_resp.content
     assert b"8,714.88" in cat_resp.content
+
+    pdf_search_resp = client.get("/reports/?period=search&pdf_q=STAFF")
+    assert pdf_search_resp.status_code == 200
+    assert b"staff_bill.pdf" in pdf_search_resp.content
 
     # 4. Review Single vs Batch mode + Per-PDF filter + CGST/SGST balancing
     single_resp = client.get("/review/?mode=single")
@@ -158,12 +229,15 @@ def test_login_role_selector_and_logout_switch(client):
     assert mismatch_master.status_code == 200
     assert b"Master Admin account" in mismatch_master.content
 
-    # Employee signs in with Employee option selected
+    # Employee signs in with Employee option selected — open redirect (?next=https://evil.com) must be blocked
     ok_emp = client.post(
-        "/login/",
+        "/login/?next=https://evil.com",
         {"login_role": "employee", "username": "staff2", "password": "staffpass123"},
     )
     assert ok_emp.status_code == 302
+    assert ok_emp.url == "/"
+    assert ok_emp["X-Frame-Options"] == "DENY"
+    assert ok_emp["X-Content-Type-Options"] == "nosniff"
 
     # Logout with role=employee redirects to /login/?role=employee
     out = client.post("/logout/", {"role": "employee"})

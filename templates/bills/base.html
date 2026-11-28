@@ -8,7 +8,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -101,63 +100,77 @@
   <!-- White Top Nav Bar -->
   <header class="bg-white border-b border-line sticky top-0 z-30">
     <div class="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-      <a href="{% url 'upload_page' %}" class="text-heading font-bold text-lg sm:text-xl tracking-tight truncate">
+      <a href="{% url 'upload_page' %}" class="text-heading font-bold text-lg sm:text-xl tracking-tight truncate shrink-0">
         {{ showroom_name }}
       </a>
       {% if user.is_authenticated %}
-      <nav class="flex items-center gap-1 sm:gap-4 text-sm font-semibold">
-        <span class="hidden md:inline-flex px-2 py-1 rounded-[4px] bg-mint-50 text-forest text-xs font-bold">
-          {{ user_role_label }}
-        </span>
-        <a href="{% url 'upload_page' %}"
-           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab in 'upload review cost report' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
-          {% if is_master_admin %}Today{% else %}Upload{% endif %}
-        </a>
-        {% if is_master_admin %}
-        <a href="{% url 'reports_hub_page' %}"
-           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab == 'reports' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
-          Reports
-        </a>
-        <a href="{% url 'history_page' %}"
-           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab == 'history' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
-          History
-        </a>
-        <a href="{% url 'products_page' %}"
-           class="px-3 py-2 min-h-[44px] inline-flex items-center rounded-[8px] {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
-          Products
-        </a>
-        <a href="{% url 'setup' %}" class="hidden sm:inline-flex px-2 py-2 min-h-[44px] items-center text-muted hover:text-heading text-xs">
-          Settings
-        </a>
-        {% endif %}
-        <form method="post" action="{% url 'logout' %}" class="inline">
-          {% csrf_token %}
-          <button type="submit" class="px-2 py-2 min-h-[44px] text-muted hover:text-loss text-xs font-semibold">
-            Logout
-          </button>
-        </form>
-      </nav>
+      <div class="flex items-center gap-3 sm:gap-5">
+        <nav class="flex items-center gap-1 sm:gap-2 text-sm font-semibold overflow-x-auto">
+          <a href="{% url 'upload_page' %}"
+             class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab in 'upload review report' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+            {% if is_master_admin %}Today{% else %}Upload{% endif %}
+          </a>
+          {% if is_master_admin %}
+          <a href="{% url 'review_page' %}?filter=unverified"
+             class="px-3 py-2 min-h-[40px] inline-flex items-center gap-1.5 rounded-[8px] whitespace-nowrap {% if active_tab == 'unverified' %}text-loss bg-red-50{% else %}text-body hover:text-loss{% endif %}">
+            <span>Unverified</span>
+            {% if flow_stats.needs_review_count > 0 %}
+            <span class="px-1.5 py-0.5 rounded-full bg-loss text-white text-[10px] font-bold leading-none">{{ flow_stats.needs_review_count }}</span>
+            {% endif %}
+          </a>
+          <a href="{% url 'reports_hub_page' %}"
+             class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab == 'reports' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+            Reports
+          </a>
+          <a href="{% url 'history_page' %}"
+             class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab == 'history' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+            History
+          </a>
+          {% endif %}
+          <a href="{% url 'products_page' %}"
+             class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+            Products
+          </a>
+          {% if is_master_admin %}
+          <a href="{% url 'setup' %}" class="hidden sm:inline-flex px-2.5 py-2 min-h-[40px] items-center text-muted hover:text-heading text-xs whitespace-nowrap">
+            Settings
+          </a>
+          {% endif %}
+        </nav>
+
+        <div class="flex items-center gap-2 pl-3 border-l border-line shrink-0">
+          <span class="hidden md:inline-flex px-2.5 py-1 rounded-full bg-mint-50 border border-mint-200 text-forest text-[11px] font-bold whitespace-nowrap">
+            {{ user_role_label }}
+          </span>
+          <form method="post" action="{% url 'logout' %}" class="inline">
+            {% csrf_token %}
+            <button type="submit" class="px-2 py-2 min-h-[40px] text-muted hover:text-loss text-xs font-semibold whitespace-nowrap">
+              Logout
+            </button>
+          </form>
+        </div>
+      </div>
       {% endif %}
     </div>
   </header>
 
   {% block page_band %}
-  <!-- Deep Green Header Band -->
+  <!-- Clean Header Band -->
   <section class="header-band text-white">
-    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div>
-        <p class="text-xs uppercase tracking-wider font-semibold text-mint-200">{% block band_eyebrow %}{{ today_str }}{% endblock %}</p>
-        <h1 class="text-[28px] sm:text-[40px] font-bold leading-tight text-white">{% block band_title %}Bill-wise Profit Tracker{% endblock %}</h1>
+        <p class="text-[11px] uppercase tracking-wider font-semibold text-mint-200">{% block band_eyebrow %}{{ today_str }}{% endblock %}</p>
+        <h1 class="text-[22px] sm:text-[28px] font-bold leading-tight text-white">{% block band_title %}Bill-wise Profit Tracker{% endblock %}</h1>
       </div>
       {% block band_action %}{% endblock %}
     </div>
   </section>
   {% endblock %}
 
-  {% if user.is_authenticated and active_tab in 'upload review cost report' %}
-  <!-- Modern ERP Workflow Journey Stepper -->
-  <section class="bg-white border-b border-cardborder shadow-sm">
-    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 py-3.5">
+  {% if user.is_authenticated and active_tab in 'upload review unverified cost report' %}
+  <!-- Clean ERP Workflow Stepper -->
+  <section class="bg-white border-b border-line">
+    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 py-2.5">
       <div class="flex items-center justify-between gap-2 overflow-x-auto pb-1 sm:pb-0">
         <!-- Step 1: Upload Bills -->
         <a href="{% url 'upload_page' %}"
@@ -168,7 +181,7 @@
           </div>
           <div class="text-left">
             <p class="text-xs font-bold leading-tight {% if active_tab == 'upload' %}text-primary{% else %}text-heading group-hover:text-primary{% endif %}">
-              1. Upload PDF
+              {% if is_master_admin %}1. Today's Overview{% else %}1. Upload PDF{% endif %}
             </p>
             <p class="text-[11px] text-muted leading-tight">
               {% if flow_stats.pdf_count > 0 %}{{ flow_stats.pdf_count }} PDF{{ flow_stats.pdf_count|pluralize }}{% else %}Select files{% endif %}
@@ -184,8 +197,8 @@
         <a href="{% url 'review_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif flow_stats.selected_pdf_id %}?pdf_id={{ flow_stats.selected_pdf_id }}{% endif %}"
            class="group flex items-center gap-3 py-1.5 px-3 rounded-[10px] transition-all whitespace-nowrap {% if active_tab == 'review' %}bg-mint-50 ring-2 ring-primary ring-opacity-60 text-forest{% else %}hover:bg-tint text-body{% endif %}">
           <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 transition-colors
-                      {% if active_tab == 'review' %}bg-primary text-white shadow-sm{% elif active_tab in 'cost report' and flow_stats.bill_count > 0 and flow_stats.needs_review_count == 0 %}bg-primary text-white{% elif flow_stats.needs_review_count > 0 %}bg-loss text-white{% else %}bg-tint border border-cardborder text-muted{% endif %}">
-            {% if active_tab in 'cost report' and flow_stats.needs_review_count == 0 and flow_stats.bill_count > 0 %}&#10003;{% else %}2{% endif %}
+                      {% if active_tab == 'review' %}bg-primary text-white shadow-sm{% elif active_tab == 'report' and flow_stats.bill_count > 0 and flow_stats.needs_review_count == 0 %}bg-primary text-white{% elif flow_stats.needs_review_count > 0 %}bg-loss text-white{% else %}bg-tint border border-cardborder text-muted{% endif %}">
+            {% if active_tab == 'report' and flow_stats.needs_review_count == 0 and flow_stats.bill_count > 0 %}&#10003;{% else %}2{% endif %}
           </div>
           <div class="text-left">
             <p class="text-xs font-bold leading-tight {% if active_tab == 'review' %}text-primary{% else %}text-heading group-hover:text-primary{% endif %}">
@@ -204,47 +217,21 @@
         </a>
 
         <!-- Divider Line -->
-        <div class="hidden md:block flex-1 h-[2px] mx-2 {% if active_tab in 'cost report' %}bg-primary/30{% else %}bg-line{% endif %}"></div>
-
-        <!-- Step 3: Enter Cost Price (CP) -->
-        <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif flow_stats.selected_pdf_id %}?pdf_id={{ flow_stats.selected_pdf_id }}{% endif %}"
-           class="group flex items-center gap-3 py-1.5 px-3 rounded-[10px] transition-all whitespace-nowrap {% if active_tab == 'cost' %}bg-mint-50 ring-2 ring-primary ring-opacity-60 text-forest{% else %}hover:bg-tint text-body{% endif %}">
-          <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 transition-colors
-                      {% if active_tab == 'cost' %}bg-primary text-white shadow-sm{% elif active_tab == 'report' and flow_stats.total_lines_count > 0 and flow_stats.pending_cost_count == 0 %}bg-primary text-white{% elif flow_stats.pending_cost_count > 0 %}bg-amber-500 text-white{% else %}bg-tint border border-cardborder text-muted{% endif %}">
-            {% if active_tab == 'report' and flow_stats.pending_cost_count == 0 and flow_stats.total_lines_count > 0 %}&#10003;{% else %}3{% endif %}
-          </div>
-          <div class="text-left">
-            <p class="text-xs font-bold leading-tight {% if active_tab == 'cost' %}text-primary{% else %}text-heading group-hover:text-primary{% endif %}">
-              3. Enter Cost (CP)
-            </p>
-            <p class="text-[11px] leading-tight">
-              {% if flow_stats.pending_cost_count > 0 %}
-                <span class="text-amber-700 font-bold">{{ flow_stats.pending_cost_count }} pending</span>
-              {% elif flow_stats.total_lines_count > 0 %}
-                <span class="text-primary font-semibold">All priced &#10003;</span>
-              {% else %}
-                <span class="text-muted">Item costs</span>
-              {% endif %}
-            </p>
-          </div>
-        </a>
-
-        <!-- Divider Line -->
         <div class="hidden md:block flex-1 h-[2px] mx-2 {% if active_tab == 'report' %}bg-primary/30{% else %}bg-line{% endif %}"></div>
 
-        <!-- Step 4: PDF Profit Statement -->
+        <!-- Step 3: PDF Profit Statement -->
         <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif flow_stats.selected_pdf_id %}?pdf_id={{ flow_stats.selected_pdf_id }}{% endif %}"
            class="group flex items-center gap-3 py-1.5 px-3 rounded-[10px] transition-all whitespace-nowrap {% if active_tab == 'report' %}bg-mint-50 ring-2 ring-primary ring-opacity-60 text-forest{% else %}hover:bg-tint text-body{% endif %}">
           <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 transition-colors
                       {% if active_tab == 'report' %}bg-primary text-white shadow-sm{% else %}bg-tint border border-cardborder text-muted{% endif %}">
-            4
+            3
           </div>
           <div class="text-left">
             <p class="text-xs font-bold leading-tight {% if active_tab == 'report' %}text-primary{% else %}text-heading group-hover:text-primary{% endif %}">
-              4. PDF Profit Statement
+              3. PDF Profit Statement
             </p>
             <p class="text-[11px] text-muted leading-tight">
-              Summary &amp; Excel
+              Summary &amp; PDF
             </p>
           </div>
         </a>

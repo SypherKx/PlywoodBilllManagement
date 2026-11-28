@@ -24,9 +24,9 @@ urlpatterns = [
     path("products/link-alias/", views.link_product_alias, name="link_product_alias"),
 
     path("report/", views.report_page, name="report_page"),
-    path("report/export.xlsx", views.export_excel, name="export_excel"),
+    path("report/export.pdf", views.export_pdf, name="export_pdf"),
     path("reports/", views.reports_hub_page, name="reports_hub_page"),
-    path("reports/export.xlsx", views.reports_hub_export_excel, name="reports_hub_export_excel"),
+    path("reports/export.pdf", views.reports_hub_export_pdf, name="reports_hub_export_pdf"),
     path("bills/<int:bill_id>/print/", views.print_bill, name="print_bill"),
 
     path("history/", views.history_page, name="history_page"),

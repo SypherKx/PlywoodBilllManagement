@@ -47,3 +47,23 @@ def master_admin_required(view_func):
         return view_func(request, *args, **kwargs)
 
     return _wrapped
+
+
+def employee_required(view_func):
+    @wraps(view_func)
+    def _wrapped(request: HttpRequest, *args, **kwargs):
+        if not request.user.is_authenticated:
+            from django.contrib.auth.views import redirect_to_login
+
+            return redirect_to_login(request.get_full_path())
+        if is_master_admin(request.user):
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.accepts("application/json") and not request.accepts("text/html"):
+                return JsonResponse({"ok": False, "error": "Master Admin cannot set cost prices."}, status=403)
+            return HttpResponse(
+                "Access Denied: Cost price entry is restricted to Employees. Master Admin cannot set cost prices.",
+                status=403,
+                content_type="text/plain; charset=utf-8",
+            )
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped

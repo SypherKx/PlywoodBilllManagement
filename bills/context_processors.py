@@ -51,7 +51,7 @@ def showroom_context(request):
 
     if setting is None:
         return {
-            "showroom_name": "Plywood Showroom",
+            "showroom_name": "Plywood Center",
             "tax_basis": "unset",
             "is_master_admin": master,
             "user_role_label": role_label,

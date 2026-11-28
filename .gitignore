@@ -37,6 +37,15 @@ private_storage/
 
 # Environment variables
 .env
+.env.*
+!.env.example
+
+# Sensitive / Backup files
+*.sqlite3
+*.sqlite3-*
+*.pem
+*.key
+*.bak
 
 # Pytest / Testing
 .pytest_cache/

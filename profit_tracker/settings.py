@@ -9,11 +9,12 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "dev-only-insecure-key-change-in-production-7b4d9a2e8c1f",
-)
+_DEV_DEFAULT_SECRET = "dev-only-insecure-key-change-in-production-7b4d9a2e8c1f"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", _DEV_DEFAULT_SECRET)
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
+
+if not DEBUG and SECRET_KEY == _DEV_DEFAULT_SECRET:
+    raise RuntimeError("DJANGO_SECRET_KEY must be set to a strong random secret when DJANGO_DEBUG is false.")
 
 ALLOWED_HOSTS = [
     h.strip()
@@ -114,14 +115,22 @@ LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/login/"
 
-# Security cookies & proxy headers in production
+# Security cookies, HTTPS & headers in production
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+SESSION_COOKIE_HTTPONLY = True
+
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SECURE_SSL_REDIRECT", "true").lower() == "true"
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SESSION_COOKIE_HTTPONLY = True
+    CSRF_COOKIE_HTTPONLY = True
     SECURE_BROWSER_XSS_FILTER = True
-    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 7  # 7 days
 

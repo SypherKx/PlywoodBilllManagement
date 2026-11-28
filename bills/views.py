@@ -2,7 +2,7 @@ import io
 import json
 import threading
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import pypdfium2 as pdfium
@@ -13,11 +13,17 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
 from bills.models import (
@@ -31,13 +37,13 @@ from bills.models import (
 )
 from bills.roles import (
     ROLE_EMPLOYEE,
-    ROLE_MASTER,
+    employee_required,
     ensure_roles_exist,
     is_master_admin,
     master_admin_required,
 )
 from bills.services.categorizer import CATEGORIES, token_similarity
-from bills.services.excel_export import generate_excel_report
+from bills.services.pdf_export import generate_pdf_report
 from bills.services.indian_numbers import financial_year_for_date, parse_indian_decimal, quantize_money
 from bills.services.ingestion import PdfUploadError, ingest_pdf_bytes
 from bills.services.profit import compute_bill_profit
@@ -57,17 +63,27 @@ def _get_or_create_today_batch() -> UploadBatch:
 
 
 def _resolve_active_batch(request: HttpRequest) -> UploadBatch:
-    batch_id = request.GET.get("batch_id") or request.session.get("active_batch_id")
-    if batch_id:
-        batch = UploadBatch.objects.filter(id=batch_id).first()
+    explicit_batch_id = request.GET.get("batch_id")
+    if explicit_batch_id:
+        batch = UploadBatch.objects.filter(id=explicit_batch_id).first()
         if batch:
             request.session["active_batch_id"] = batch.id
             return batch
+
+    today = timezone.localdate()
+    session_batch_id = request.session.get("active_batch_id")
+    if session_batch_id:
+        batch = UploadBatch.objects.filter(id=session_batch_id, upload_date=today).first()
+        if batch:
+            return batch
+
     batch = _get_or_create_today_batch()
     request.session["active_batch_id"] = batch.id
     return batch
 
 
+@sensitive_post_parameters("password")
+@never_cache
 def login_view(request: HttpRequest) -> HttpResponse:
     if not User.objects.exists():
         return redirect("setup")
@@ -92,7 +108,14 @@ def login_view(request: HttpRequest) -> HttpResponse:
                 error = "This is an Employee account. Please select 'Employee' above to sign in."
             else:
                 login(request, user)
-                return redirect(request.GET.get("next") or "upload_page")
+                next_url = request.GET.get("next", "")
+                if next_url and url_has_allowed_host_and_scheme(
+                    next_url,
+                    allowed_hosts={request.get_host()},
+                    require_https=request.is_secure(),
+                ):
+                    return redirect(next_url)
+                return redirect("upload_page")
         else:
             error = "Invalid username or password. Please try again."
 
@@ -112,6 +135,8 @@ def logout_view(request: HttpRequest) -> HttpResponse:
     return redirect("login")
 
 
+@sensitive_post_parameters("password")
+@never_cache
 def setup_view(request: HttpRequest) -> HttpResponse:
     has_users = User.objects.exists()
     if has_users and not request.user.is_authenticated:
@@ -128,7 +153,7 @@ def setup_view(request: HttpRequest) -> HttpResponse:
     error = ""
 
     if request.method == "POST":
-        showroom_name = request.POST.get("showroom_name", "Plywood Showroom").strip() or "Plywood Showroom"
+        showroom_name = request.POST.get("showroom_name", "Plywood Center").strip() or "Plywood Center"
         tax_basis = request.POST.get("tax_basis", "unset")
         if tax_basis not in ("with_gst", "without_gst"):
             error = "Please select a GST tax basis (With GST or Without GST)."
@@ -160,11 +185,17 @@ def setup_view(request: HttpRequest) -> HttpResponse:
 
 @master_admin_required
 @require_POST
+@sensitive_post_parameters("emp_password")
 def create_employee_view(request: HttpRequest) -> HttpResponse:
     username = request.POST.get("emp_username", "").strip()
     password = request.POST.get("emp_password", "")
     if not username or len(password) < 8:
         messages.error(request, "Employee username and a password of at least 8 characters are required.")
+        return redirect("setup")
+    try:
+        validate_password(password)
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
         return redirect("setup")
     if User.objects.filter(username=username).exists():
         messages.error(request, f"Username '{username}' already exists.")
@@ -200,7 +231,83 @@ def upload_page(request: HttpRequest) -> HttpResponse:
         )
 
     batch = _resolve_active_batch(request)
-    pdfs = batch.pdfs.select_related("uploaded_by").order_by("-id")
+    pdfs = list(batch.pdfs.select_related("uploaded_by").order_by("-id"))
+    admin_stats = None
+    admin_pdf_rows = []
+
+    if is_master_admin(request.user):
+        active_bills = list(
+            batch.bills.filter(is_active=True)
+            .select_related("uploaded_pdf")
+            .prefetch_related("lines")
+            .order_by("bill_date", "bill_number", "id")
+        )
+        total_sp = Decimal("0.00")
+        total_cp = Decimal("0.00")
+        net_profit = Decimal("0.00")
+        finalized_count = 0
+        not_verified_count = 0
+        pending_cp_lines = 0
+        pdf_bucket: dict[int, dict] = {}
+
+        for pdf_rec in pdfs:
+            pdf_bucket[pdf_rec.id] = {
+                "pdf": pdf_rec,
+                "bill_count": 0,
+                "not_verified_count": 0,
+                "pending_cp_lines": 0,
+                "total_sp": Decimal("0.00"),
+                "total_cp": Decimal("0.00"),
+            }
+
+        for b in active_bills:
+            bp = compute_bill_profit(b)
+            total_sp += bp.goods_sales
+            bill_cp = Decimal("0.00")
+            bill_pending_lines = 0
+            for ln in b.lines.all():
+                lp = bp.line_map.get(ln.id)
+                if lp and lp.line_cost is not None:
+                    bill_cp += lp.line_cost
+                else:
+                    bill_pending_lines += 1
+            total_cp += bill_cp
+            pending_cp_lines += bill_pending_lines
+
+            is_unverified = (b.status != "Verified") or b.is_duplicate_conflict
+            if is_unverified:
+                not_verified_count += 1
+            if not bp.is_excluded_from_totals and bp.net_profit is not None:
+                net_profit += bp.net_profit
+                finalized_count += 1
+
+            if b.uploaded_pdf_id in pdf_bucket:
+                row = pdf_bucket[b.uploaded_pdf_id]
+                row["bill_count"] += 1
+                row["total_sp"] += bp.goods_sales
+                row["total_cp"] += bill_cp
+                row["pending_cp_lines"] += bill_pending_lines
+                if is_unverified:
+                    row["not_verified_count"] += 1
+
+        admin_pdf_rows = [
+            {
+                **r,
+                "total_sp": quantize_money(r["total_sp"]),
+                "total_cp": quantize_money(r["total_cp"]),
+            }
+            for r in pdf_bucket.values()
+        ]
+        admin_stats = {
+            "total_bills": len(active_bills),
+            "finalized_count": finalized_count,
+            "not_verified_count": not_verified_count,
+            "pending_cp_lines": pending_cp_lines,
+            "total_sp": quantize_money(total_sp),
+            "total_cp": quantize_money(total_cp),
+            "net_profit": quantize_money(net_profit),
+        }
+
     return render(
         request,
         "bills/upload.html",
@@ -208,6 +315,8 @@ def upload_page(request: HttpRequest) -> HttpResponse:
             "active_tab": "upload",
             "batch": batch,
             "pdfs": pdfs,
+            "admin_stats": admin_stats,
+            "admin_pdf_rows": admin_pdf_rows,
             "today_str": timezone.localdate().strftime("%d %b %Y"),
             "max_mb": settings.MAX_PDF_SIZE_MB,
         },
@@ -255,6 +364,13 @@ def create_new_batch(request: HttpRequest) -> HttpResponse:
 @require_POST
 def delete_uploaded_pdf(request: HttpRequest, pdf_id: int) -> HttpResponse:
     pdf_rec = get_object_or_404(UploadedPdf, id=pdf_id)
+    if not is_master_admin(request.user):
+        if pdf_rec.uploaded_by_id != request.user.id or pdf_rec.bills.filter(status="Verified", owner_confirmed=True).exists():
+            return HttpResponse(
+                "Access Denied: You can only remove unverified PDFs that you uploaded.",
+                status=403,
+                content_type="text/plain; charset=utf-8",
+            )
     filename = pdf_rec.original_filename
     file_hash = pdf_rec.file_hash
     storage_path = pdf_rec.storage_path
@@ -294,29 +410,96 @@ def _resolve_selected_pdf(request: HttpRequest, batch: UploadBatch) -> UploadedP
     return None
 
 
+def _group_by_date(items: list, get_date) -> list[dict]:
+    """Group items by date while preserving order within each date."""
+    groups: dict[date | None, dict] = {}
+    for item in items:
+        d = get_date(item)
+        if d not in groups:
+            groups[d] = {
+                "date": d,
+                "date_label": d.strftime("%d-%m-%Y") if d else "Unknown Date",
+                "items": [],
+            }
+        groups[d]["items"].append(item)
+    return list(groups.values())
+
+
+def _build_review_card(bill: Bill) -> dict:
+    bp = compute_bill_profit(bill)
+    entered_cp = Decimal("0.00")
+    for line in bill.lines.all():
+        lp = bp.line_map.get(line.id)
+        if lp and lp.line_cost is not None:
+            entered_cp += lp.line_cost
+    return {
+        "bill": bill,
+        "profit": bp,
+        "total_sp": bp.goods_sales,
+        "total_cp": quantize_money(entered_cp),
+        "cp_is_pending": bp.is_pending,
+        "pending_cp_count": bp.pending_line_count,
+    }
+
+
 @master_admin_required
 def review_page(request: HttpRequest) -> HttpResponse:
     batch = _resolve_active_batch(request)
     batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id"))
-    if request.GET.get("mode") == "batch" and "pdf_id" not in request.GET:
-        request.session.pop("selected_pdf_id", None)
-    selected_pdf = _resolve_selected_pdf(request, batch)
+    filter_mode = request.GET.get("filter", "").strip()
+    active_tab = "unverified" if filter_mode == "unverified" else "review"
+
+    if filter_mode == "unverified" and "pdf_id" not in request.GET:
+        selected_pdf = None
+    else:
+        if request.GET.get("mode") == "batch" and "pdf_id" not in request.GET:
+            request.session.pop("selected_pdf_id", None)
+        selected_pdf = _resolve_selected_pdf(request, batch)
+
+    unverified_pdfs = []
+    if filter_mode == "unverified":
+        for p in batch_pdfs:
+            p_bills = list(p.bills.filter(is_active=True))
+            unv_count = sum(1 for b in p_bills if b.status != "Verified" or b.is_duplicate_conflict)
+            if unv_count > 0:
+                unverified_pdfs.append(
+                    {
+                        "pdf": p,
+                        "total_bills": len(p_bills),
+                        "unverified_count": unv_count,
+                    }
+                )
+
+    show_unverified_pdf_list = (filter_mode == "unverified" and selected_pdf is None)
 
     bills_qs = (
         batch.bills.select_related("uploaded_pdf", "duplicate_of__batch")
         .prefetch_related("lines")
-        .order_by("id")
+        .order_by("bill_date", "bill_number", "id")
     )
-    if selected_pdf:
+    pdf_q = request.GET.get("pdf_q", "").strip()
+    if pdf_q:
+        selected_pdf = None
+        bills_qs = bills_qs.filter(uploaded_pdf__original_filename__icontains=pdf_q)
+    elif selected_pdf:
         bills_qs = bills_qs.filter(uploaded_pdf=selected_pdf)
 
-    all_bills = list(bills_qs)
+    all_bills = [] if show_unverified_pdf_list else list(bills_qs)
     default_mode = "batch" if selected_pdf else "single"
     mode = request.GET.get("mode", default_mode)
     if mode not in ("single", "batch"):
         mode = default_mode
 
+    all_cards = [_build_review_card(b) for b in all_bills]
+    unverified_cards = [c for c in all_cards if c["bill"].status != "Verified" or c["bill"].is_duplicate_conflict]
+    verified_cards = [c for c in all_cards if c["bill"].status == "Verified" and not c["bill"].is_duplicate_conflict]
+
+    review_total_sp = quantize_money(sum((c["total_sp"] for c in all_cards), Decimal("0.00")))
+    review_total_cp = quantize_money(sum((c["total_cp"] for c in all_cards), Decimal("0.00")))
+    review_pending_cp_count = sum(c["pending_cp_count"] for c in all_cards)
+
     bills = all_bills
+    cards = all_cards
     prev_bill_id = None
     next_bill_id = None
     current_index = 0
@@ -331,11 +514,12 @@ def review_page(request: HttpRequest) -> HttpResponse:
                     break
         else:
             for idx, b in enumerate(all_bills):
-                if b.status == "Needs Review":
+                if b.status == "Needs Review" or b.is_duplicate_conflict:
                     current_index = idx
                     break
         selected_bill = all_bills[current_index]
         bills = [selected_bill]
+        cards = [all_cards[current_index]]
         if current_index > 0:
             prev_bill_id = all_bills[current_index - 1].id
         if current_index + 1 < len(all_bills):
@@ -345,12 +529,22 @@ def review_page(request: HttpRequest) -> HttpResponse:
         request,
         "bills/review.html",
         {
-            "active_tab": "review",
+            "active_tab": active_tab,
+            "filter_mode": filter_mode,
+            "show_unverified_pdf_list": show_unverified_pdf_list,
+            "unverified_pdfs": unverified_pdfs,
             "batch": batch,
             "batch_pdfs": batch_pdfs,
             "selected_pdf": selected_pdf,
+            "pdf_q": pdf_q,
             "bills": bills,
+            "cards": cards,
             "all_bills": all_bills,
+            "unverified_cards": unverified_cards,
+            "verified_cards": verified_cards,
+            "review_total_sp": review_total_sp,
+            "review_total_cp": review_total_cp,
+            "review_pending_cp_count": review_pending_cp_count,
             "mode": mode,
             "selected_bill": selected_bill,
             "current_index": current_index + 1,
@@ -458,10 +652,21 @@ def save_bill_review(request: HttpRequest, bill_id: int) -> HttpResponse:
     messages.success(request, f"Bill {bill.bill_number} updated ({bill.status}).")
     mode = request.POST.get("review_mode", "single")
     pdf_id = request.POST.get("review_pdf_id", "").strip()
+    filter_mode = request.POST.get("review_filter", "").strip()
     pdf_q = f"&pdf_id={pdf_id}" if pdf_id else ""
+    filter_q = f"&filter={filter_mode}" if filter_mode else ""
+
+    if filter_mode == "unverified" and pdf_id:
+        remaining_unverified = bill.uploaded_pdf.bills.filter(is_active=True).exclude(
+            status="Verified", is_duplicate_conflict=False
+        ).exists()
+        if not remaining_unverified:
+            messages.success(request, f"All bills in '{bill.uploaded_pdf.original_filename}' are now Verified!")
+            return redirect("/review/?filter=unverified")
+
     if mode == "batch":
-        return redirect(f"/review/?mode=batch{pdf_q}")
-    return redirect(f"/review/?mode=single&bill_id={bill.id}{pdf_q}")
+        return redirect(f"/review/?mode=batch{pdf_q}{filter_q}")
+    return redirect(f"/review/?mode=single&bill_id={bill.id}{pdf_q}{filter_q}")
 
 
 @master_admin_required
@@ -502,7 +707,7 @@ def _find_alias_suggestion(line: BillLine, all_products: list[Product]) -> Produ
     return best_prod
 
 
-@login_required
+@employee_required
 def cost_entry_page(request: HttpRequest) -> HttpResponse:
     batch = _resolve_active_batch(request)
     batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id"))
@@ -514,12 +719,15 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
         .prefetch_related("lines__product")
         .order_by("bill_date", "bill_number", "id")
     )
-    if selected_pdf:
+    pdf_q = request.GET.get("pdf_q", "").strip()
+    if pdf_q:
+        bills = list(bills_qs.filter(uploaded_pdf__original_filename__icontains=pdf_q))
+    elif selected_pdf:
         filtered_bills = list(bills_qs.filter(uploaded_pdf=selected_pdf))
         bills = filtered_bills if filtered_bills else list(bills_qs)
     else:
         bills = list(bills_qs)
-    all_products = list(Product.objects.all())
+    all_products = list(Product.objects.only("id", "canonical_name", "category", "brand", "thickness", "size"))
 
     bill_cards = []
     total_lines_count = 0
@@ -553,6 +761,7 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
             "batch": batch,
             "batch_pdfs": batch_pdfs,
             "selected_pdf": selected_pdf,
+            "pdf_q": pdf_q,
             "bill_cards": bill_cards,
             "total_lines_count": total_lines_count,
             "entered_lines_count": entered_lines_count,
@@ -563,7 +772,7 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
     )
 
 
-@login_required
+@employee_required
 @require_POST
 def save_line_cost(request: HttpRequest, line_id: int) -> JsonResponse:
     line = get_object_or_404(BillLine.objects.select_related("bill", "product"), id=line_id)
@@ -638,7 +847,7 @@ def save_line_cost(request: HttpRequest, line_id: int) -> JsonResponse:
     )
 
 
-@login_required
+@employee_required
 @require_POST
 def save_freight_cost(request: HttpRequest, bill_id: int) -> JsonResponse:
     bill = get_object_or_404(Bill, id=bill_id)
@@ -668,7 +877,7 @@ def save_freight_cost(request: HttpRequest, bill_id: int) -> JsonResponse:
     )
 
 
-@login_required
+@employee_required
 @require_POST
 def link_product_alias(request: HttpRequest) -> HttpResponse:
     line_id = request.POST.get("line_id")
@@ -720,6 +929,7 @@ def _summarize_bills(
     category_map: dict[str, dict] = {}
     customer_map: dict[str, dict] = {}
     pdf_map: dict[int, dict] = {}
+    date_map: dict[date | None, dict] = {}
     bill_rows = []
     all_items = []
     excluded_links = []
@@ -730,7 +940,7 @@ def _summarize_bills(
         bill_rows.append({"bill": bill, "profit": bp})
         bill_lines = list(bill.lines.all())
         for line in bill_lines:
-            if category_filter and (line.category or "Unknown") != category_filter:
+            if category_filter and category_filter.lower() not in (line.category or "Unknown").lower():
                 continue
             all_items.append({"bill": bill, "line": line, "profit": bp.line_map.get(line.id)})
             total_items_sold += 1
@@ -758,6 +968,29 @@ def _summarize_bills(
             p_entry["cost"] += bp.total_cost or Decimal("0.00")
             p_entry["profit"] += bp.net_profit or Decimal("0.00")
 
+        d_key = bill.batch.upload_date
+        d_entry = date_map.setdefault(
+            d_key,
+            {
+                "date": d_key,
+                "date_label": d_key.strftime("%d-%m-%Y") if d_key else "Unknown Date",
+                "bill_count": 0,
+                "item_count": 0,
+                "sales": Decimal("0.00"),
+                "cost": Decimal("0.00"),
+                "profit": Decimal("0.00"),
+                "has_excluded": False,
+            },
+        )
+        d_entry["bill_count"] += 1
+        d_entry["item_count"] += len(bill_lines)
+        if bp.is_excluded_from_totals:
+            d_entry["has_excluded"] = True
+        else:
+            d_entry["sales"] += bp.goods_sales
+            d_entry["cost"] += bp.total_cost or Decimal("0.00")
+            d_entry["profit"] += bp.net_profit or Decimal("0.00")
+
         if bp.is_excluded_from_totals:
             excluded_count += 1
             if bill.status != "Verified" or bill.is_duplicate_conflict:
@@ -770,8 +1003,8 @@ def _summarize_bills(
             elif bp.is_pending:
                 excluded_links.append(
                     {
-                        "label": f"Enter CP: EST #{bill.bill_number}",
-                        "url": f"/cost/#bill-card-{bill.id}",
+                        "label": f"Pending Employee CP: EST #{bill.bill_number}",
+                        "url": "",
                     }
                 )
         else:
@@ -785,7 +1018,7 @@ def _summarize_bills(
                 cat_cost = Decimal("0.00")
                 cat_profit = Decimal("0.00")
                 for line in bill_lines:
-                    if (line.category or "Unknown") == category_filter:
+                    if category_filter.lower() in (line.category or "Unknown").lower():
                         lp = bp.line_map[line.id]
                         cat_sales += line.line_amount
                         cat_cost += lp.line_cost or Decimal("0.00")
@@ -819,7 +1052,7 @@ def _summarize_bills(
             for line in bill_lines:
                 lp = bp.line_map[line.id]
                 cat = line.category or "Unknown"
-                if category_filter and cat != category_filter:
+                if category_filter and category_filter.lower() not in cat.lower():
                     continue
                 entry = category_map.setdefault(
                     cat,
@@ -837,6 +1070,12 @@ def _summarize_bills(
     categories = sorted(category_map.values(), key=lambda x: x["sales"], reverse=True)
     customers = sorted(customer_map.values(), key=lambda x: x["sales"], reverse=True)
     pdf_summaries = list(pdf_map.values())
+    date_summaries = sorted(
+        date_map.values(),
+        key=lambda x: (x["date"] is None, x["date"] or date.min),
+        reverse=True,
+    )
+    bill_date_groups = _group_by_date(bill_rows, lambda r: r["bill"].batch.upload_date)
     all_final = len(bills) > 0 and excluded_count == 0
     verified_bills_count = sum(1 for b in bills if b.status == "Verified" and not b.is_duplicate_conflict)
     costed_items_count = sum(1 for it in all_items if not it["profit"].is_pending)
@@ -870,6 +1109,8 @@ def _summarize_bills(
         "total_bills_count": len(bills),
         "costed_items_count": costed_items_count,
         "pdf_summaries": pdf_summaries,
+        "date_summaries": date_summaries,
+        "bill_date_groups": bill_date_groups,
         "total_goods_sales": quantize_money(total_goods_sales),
         "total_cgst": quantize_money(total_cgst),
         "total_sgst": quantize_money(total_sgst),
@@ -895,29 +1136,34 @@ def _build_report_context(request: HttpRequest) -> dict:
     selected_pdf = _resolve_selected_pdf(request, batch)
     bills_qs = batch.bills.filter(is_active=True)
     title_label = batch.label
-    if selected_pdf:
+    pdf_q = request.GET.get("pdf_q", "").strip()
+    if pdf_q:
+        selected_pdf = None
+        bills_qs = bills_qs.filter(uploaded_pdf__original_filename__icontains=pdf_q)
+    elif selected_pdf:
         bills_qs = bills_qs.filter(uploaded_pdf=selected_pdf)
         title_label = selected_pdf.original_filename
 
     customer_query = request.GET.get("customer", "").strip()
     category_filter = request.GET.get("category", "").strip()
+    pdf_q = request.GET.get("pdf_q", "").strip()
+    if pdf_q:
+        bills_qs = bills_qs.filter(uploaded_pdf__original_filename__icontains=pdf_q)
     if customer_query:
         bills_qs = bills_qs.filter(customer_name__icontains=customer_query)
-    if category_filter and category_filter in CATEGORIES:
-        bills_qs = bills_qs.filter(lines__category=category_filter).distinct()
-    else:
-        category_filter = ""
+    if category_filter:
+        bills_qs = bills_qs.filter(lines__category__icontains=category_filter).distinct()
 
-    bills = list(bills_qs.select_related("uploaded_pdf").prefetch_related("lines").order_by("bill_date", "bill_number", "id"))
-    summary = _summarize_bills(bills, category_filter=category_filter, selected_pdf=selected_pdf, title_label=title_label)
-    summary.update({"batch": batch, "batch_pdfs": batch_pdfs, "category_filter": category_filter})
+    bills = list(bills_qs.select_related("uploaded_pdf", "batch").prefetch_related("lines").order_by("bill_date", "bill_number", "id"))
+    summary = _summarize_bills(bills, category_filter=category_filter, title_label=title_label)
+    summary.update({"batch": batch, "batch_pdfs": batch_pdfs, "category_filter": category_filter, "pdf_q": pdf_q})
     return summary
 
 
 def _build_reports_hub_context(request: HttpRequest) -> dict:
-    """Build context for the dedicated top-level Reports section (Day, Monthly, Search)."""
+    """Build context for the dedicated top-level Reports section (Day, Weekly, Monthly, Search)."""
     period = request.GET.get("period", "day").strip()
-    if period not in ("day", "month", "search"):
+    if period not in ("day", "week", "month", "search"):
         period = "day"
 
     today = timezone.localdate()
@@ -925,6 +1171,7 @@ def _build_reports_hub_context(request: HttpRequest) -> dict:
     month_str = request.GET.get("month", "").strip()
     customer_query = request.GET.get("customer", "").strip()
     category_filter = request.GET.get("category", "").strip()
+    pdf_q = request.GET.get("pdf_q", "").strip()
 
     bills_qs = Bill.objects.filter(is_active=True)
     title_label = ""
@@ -940,6 +1187,19 @@ def _build_reports_hub_context(request: HttpRequest) -> dict:
         day_str = target_day.isoformat()
         bills_qs = bills_qs.filter(batch__upload_date=target_day)
         title_label = f"Day Report — {target_day.strftime('%d %b %Y')}"
+    elif period == "week":
+        if day_str:
+            try:
+                anchor = datetime.strptime(day_str, "%Y-%m-%d").date()
+            except ValueError:
+                anchor = today
+        else:
+            anchor = today
+        day_str = anchor.isoformat()
+        week_start = anchor - timedelta(days=anchor.weekday())
+        week_end = week_start + timedelta(days=6)
+        bills_qs = bills_qs.filter(batch__upload_date__range=(week_start, week_end))
+        title_label = f"Weekly Report — {week_start.strftime('%d %b')} to {week_end.strftime('%d %b %Y')}"
     elif period == "month":
         if month_str:
             try:
@@ -955,14 +1215,14 @@ def _build_reports_hub_context(request: HttpRequest) -> dict:
     else:
         title_label = "All Bills — Search"
 
+    if pdf_q:
+        bills_qs = bills_qs.filter(uploaded_pdf__original_filename__icontains=pdf_q)
     if customer_query:
         bills_qs = bills_qs.filter(customer_name__icontains=customer_query)
-    if category_filter and category_filter in CATEGORIES:
-        bills_qs = bills_qs.filter(lines__category=category_filter).distinct()
-    else:
-        category_filter = ""
+    if category_filter:
+        bills_qs = bills_qs.filter(lines__category__icontains=category_filter).distinct()
 
-    bills = list(bills_qs.select_related("uploaded_pdf__uploaded_by").prefetch_related("lines").order_by("bill_date", "bill_number", "id"))
+    bills = list(bills_qs.select_related("uploaded_pdf__uploaded_by", "batch").prefetch_related("lines").order_by("bill_date", "bill_number", "id"))
     all_customer_names = list(
         Bill.objects.filter(is_active=True)
         .exclude(customer_name="")
@@ -978,6 +1238,7 @@ def _build_reports_hub_context(request: HttpRequest) -> dict:
             "month_str": month_str,
             "customer_query": customer_query,
             "category_filter": category_filter,
+            "pdf_q": pdf_q,
             "all_categories": CATEGORIES,
             "all_customer_names": all_customer_names,
         }
@@ -994,21 +1255,19 @@ def reports_hub_page(request: HttpRequest) -> HttpResponse:
 
 
 @master_admin_required
-def reports_hub_export_excel(request: HttpRequest) -> HttpResponse:
+def reports_hub_export_pdf(request: HttpRequest) -> HttpResponse:
     ctx = _build_reports_hub_context(request)
     setting = ShowroomSetting.objects.first()
-    showroom_name = setting.showroom_name if setting else "Plywood Showroom"
-    xlsx_bytes = generate_excel_report(
+    showroom_name = setting.showroom_name if setting else "Plywood Center"
+    pdf_bytes = generate_pdf_report(
         ctx["bills"],
         ctx["title_label"],
         showroom_name=showroom_name,
+        period=ctx["period"],
         person_info=ctx.get("person_info"),
     )
-    filename = f"showroom-{ctx['period']}-report.xlsx"
-    response = HttpResponse(
-        xlsx_bytes,
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+    filename = f"plywood-center-{ctx['period']}-report.pdf"
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -1022,21 +1281,19 @@ def report_page(request: HttpRequest) -> HttpResponse:
 
 
 @master_admin_required
-def export_excel(request: HttpRequest) -> HttpResponse:
+def export_pdf(request: HttpRequest) -> HttpResponse:
     ctx = _build_report_context(request)
     setting = ShowroomSetting.objects.first()
-    showroom_name = setting.showroom_name if setting else "Plywood Showroom"
-    xlsx_bytes = generate_excel_report(
+    showroom_name = setting.showroom_name if setting else "Plywood Center"
+    pdf_bytes = generate_pdf_report(
         ctx["bills"],
         ctx["title_label"],
         showroom_name=showroom_name,
+        period="day",
         person_info=ctx.get("person_info"),
     )
-    filename = f"profit-report-{ctx['batch'].upload_date.isoformat()}.xlsx"
-    response = HttpResponse(
-        xlsx_bytes,
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+    filename = f"profit-report-{ctx['batch'].upload_date.isoformat()}.pdf"
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -1050,34 +1307,81 @@ def print_bill(request: HttpRequest, bill_id: int) -> HttpResponse:
 
 @master_admin_required
 def history_page(request: HttpRequest) -> HttpResponse:
-    batches = UploadBatch.objects.prefetch_related("bills", "pdfs").order_by("-upload_date", "-id")
+    batches = list(UploadBatch.objects.prefetch_related("bills", "pdfs").order_by("-upload_date", "-id"))
+    date_groups = _group_by_date(batches, lambda b: b.upload_date)
     return render(
         request,
         "bills/history.html",
         {
             "active_tab": "history",
             "batches": batches,
+            "date_groups": date_groups,
             "today_str": timezone.localdate().strftime("%d %b %Y"),
         },
     )
 
 
-@master_admin_required
+@login_required
 def products_page(request: HttpRequest) -> HttpResponse:
-    products = Product.objects.prefetch_related("aliases").order_by("canonical_name")
+    # Ensure any previously-uploaded non-truncated bill lines are also registered as unique Products
+    unlinked = list(BillLine.objects.filter(product__isnull=True, is_truncated=False))
+    if unlinked:
+        with transaction.atomic():
+            for ln in unlinked:
+                prod, _ = Product.objects.get_or_create(
+                    canonical_name=ln.raw_description,
+                    defaults={
+                        "category": ln.category,
+                        "brand": ln.brand,
+                        "thickness": ln.thickness,
+                        "size": ln.size,
+                        "unit": ln.unit,
+                        "last_cost_price": ln.cost_price_per_unit,
+                    },
+                )
+                ln.product = prod
+                ln.save(update_fields=["product"])
+
+    q = request.GET.get("q", "").strip()
+    cp_filter = request.GET.get("cp", "").strip()
+    products_qs = (
+        Product.objects.prefetch_related("aliases")
+        .annotate(
+            is_missing_cp=Case(
+                When(last_cost_price__isnull=True, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            )
+        )
+        .order_by("is_missing_cp", "canonical_name")
+    )
+    if cp_filter == "pending":
+        products_qs = products_qs.filter(last_cost_price__isnull=True)
+    if q:
+        products_qs = products_qs.filter(
+            Q(canonical_name__icontains=q)
+            | Q(category__icontains=q)
+            | Q(brand__icontains=q)
+            | Q(thickness__icontains=q)
+            | Q(aliases__alias_name__icontains=q)
+        ).distinct()
+    pending_cp_count = Product.objects.filter(last_cost_price__isnull=True).count()
     return render(
         request,
         "bills/products.html",
         {
             "active_tab": "products",
-            "products": products,
+            "products": products_qs,
             "categories": CATEGORIES,
+            "query": q,
+            "cp_filter": cp_filter,
+            "pending_cp_count": pending_cp_count,
             "today_str": timezone.localdate().strftime("%d %b %Y"),
         },
     )
 
 
-@master_admin_required
+@login_required
 @require_POST
 def update_product(request: HttpRequest, product_id: int) -> HttpResponse:
     product = get_object_or_404(Product, id=product_id)
@@ -1085,14 +1389,43 @@ def update_product(request: HttpRequest, product_id: int) -> HttpResponse:
     product.brand = request.POST.get("brand", product.brand).strip() or "Unknown"
     product.thickness = request.POST.get("thickness", product.thickness).strip() or "Unknown"
     product.size = request.POST.get("size", product.size).strip() or "Unknown"
+
+    raw_cp = request.POST.get("cost_price", "").strip()
+    cp_updated = False
+    if raw_cp == "":
+        if product.last_cost_price is not None:
+            product.last_cost_price = None
+    else:
+        try:
+            cp_val = quantize_money(Decimal(raw_cp.replace(",", "")))
+            if cp_val < Decimal("0.00"):
+                messages.error(request, "Cost price cannot be negative.")
+                return redirect("products_page")
+            if product.last_cost_price != cp_val:
+                product.last_cost_price = cp_val
+                cp_updated = True
+        except (InvalidOperation, ValueError):
+            messages.error(request, "Please enter a valid number for Cost Price.")
+            return redirect("products_page")
+
     product.save()
-    # Propagate updated tags to existing bill lines for this product
+    # Propagate updated tags to bill lines for this product
     BillLine.objects.filter(product=product).update(
         category=product.category,
         brand=product.brand,
         thickness=product.thickness,
         size=product.size,
     )
+    # Auto-fill ONLY pending (unfilled) lines; NEVER overwrite already-entered historical bill costs
+    if product.last_cost_price is not None:
+        BillLine.objects.filter(
+            Q(product=product) | Q(product__isnull=True, is_truncated=False, raw_description__iexact=product.canonical_name),
+            cost_price_per_unit__isnull=True,
+        ).update(
+            product=product,
+            cost_price_per_unit=product.last_cost_price,
+            is_prefilled_cost=True,
+        )
     messages.success(request, f"Updated product details for {product.canonical_name}.")
     return redirect("products_page")
 

@@ -7,8 +7,8 @@
 {% block band_action %}
 <div class="flex flex-wrap items-center gap-2">
   <a href="{% url 'upload_page' %}" class="btn-outline text-xs sm:text-sm bg-white/90">&larr; Upload</a>
-  <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm bg-white font-bold">
-    Next: Enter Cost (CP) &rarr;
+  <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm bg-white font-bold">
+    Next: Profit Statement &rarr;
   </a>
 </div>
 {% endblock %}
@@ -19,16 +19,16 @@
   <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
     <div>
       <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-mint-100 text-forest mb-1.5">
-        Step 2 of 4 · Review &amp; Verify Bills
+        Step 2 of 3 · Review &amp; Verify Bills
       </span>
       <h2 class="text-lg font-bold text-heading">Review Extracted Customer Invoices</h2>
       <p class="text-xs sm:text-sm text-muted mt-0.5">
-        Verify line items, sizes, rates, and tax calculations side-by-side with the original scanned invoice.
+        Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · Verify line items, sizes, rates, and tax calculations side-by-side with the original scanned invoice.
       </p>
     </div>
     <div class="flex items-center gap-2 shrink-0">
-      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
-        Proceed to Step 3: Enter Cost (CP) &rarr;
+      <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
+        Proceed to Step 3: Profit Statement &rarr;
       </a>
     </div>
   </div>
@@ -36,17 +36,21 @@
   <!-- Review Mode & Individual PDF / Person Selector -->
   <div class="card-flat p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-2">
-      <form method="get" class="inline-flex items-center gap-2">
-        <label for="pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">PDF / Person:</label>
-        <select id="pdf_filter" name="pdf_id" onchange="this.form.submit()"
-                class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading">
-          <option value="">All PDFs in Batch</option>
+      <form method="get" class="inline-flex flex-wrap items-center gap-2">
+        {% if filter_mode %}<input type="hidden" name="filter" value="{{ filter_mode }}" />{% endif %}
+        <label for="pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">Search PDF:</label>
+        <input id="pdf_filter" name="pdf_q" type="text" list="review-pdf-suggestions"
+               value="{{ pdf_q }}" placeholder="Type PDF name..."
+               class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading w-56" />
+        <datalist id="review-pdf-suggestions">
           {% for p in batch_pdfs %}
-          <option value="{{ p.id }}" {% if selected_pdf and selected_pdf.id == p.id %}selected{% endif %}>
-            {{ p.original_filename }} ({{ p.bills.count }} bills)
-          </option>
+          <option value="{{ p.original_filename }}"></option>
           {% endfor %}
-        </select>
+        </datalist>
+        <button type="submit" class="btn-outline text-xs">Search</button>
+        {% if pdf_q or selected_pdf %}
+        <a href="{% url 'review_page' %}?pdf_id=" class="text-xs font-semibold text-muted hover:text-heading px-2">All</a>
+        {% endif %}
       </form>
 
       <a href="?mode=single{% if selected_pdf %}&pdf_id={{ selected_pdf.id }}{% endif %}"
@@ -85,6 +89,100 @@
   </div>
   {% endif %}
 
+  {% if show_unverified_pdf_list %}
+  <!-- Unverified PDFs List (Click a PDF to open only its bills for verification) -->
+  <section class="card-flat p-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-line mb-4">
+      <div>
+        <h2 class="text-[18px] font-bold text-heading">Unverified PDFs ({{ unverified_pdfs|length }})</h2>
+        <p class="text-xs text-muted">
+          Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · Click a PDF to open and verify its bills. Verified PDFs automatically leave this list.
+        </p>
+      </div>
+    </div>
+
+    {% if unverified_pdfs %}
+    <div class="divide-y divide-line">
+      {% for item in unverified_pdfs %}
+      <div class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <span class="px-2.5 py-1 rounded-[4px] bg-red-50 border border-loss text-loss text-xs font-bold uppercase shrink-0">
+            Unverified
+          </span>
+          <div>
+            <p class="font-bold text-heading text-sm">{{ item.pdf.original_filename }}</p>
+            <p class="text-xs text-muted mt-0.5">
+              {{ item.unverified_count }} of {{ item.total_bills }} bill{{ item.total_bills|pluralize }} unverified
+              {% if item.pdf.uploaded_by %} · Employee: <strong>{{ item.pdf.uploaded_by.username }}</strong>{% endif %}
+            </p>
+          </div>
+        </div>
+        <a href="?filter=unverified&pdf_id={{ item.pdf.id }}"
+           class="btn-outline text-xs border-loss text-loss hover:bg-red-50 shrink-0">
+          Open PDF to Verify &rarr;
+        </a>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="p-6 text-center bg-mint-50 rounded-[10px] border border-mint-200">
+      <p class="text-base font-bold text-forest">&#10003; All PDFs in this batch are Verified!</p>
+      <p class="text-xs text-muted mt-1">There are no unverified PDFs remaining.</p>
+      <a href="{% url 'report_page' %}" class="btn-primary inline-block mt-4 text-xs">View Profit Statement &rarr;</a>
+    </div>
+    {% endif %}
+  </section>
+  {% else %}
+  {% if all_bills %}
+  <!-- Top Not Verified Section -->
+  {% if unverified_cards %}
+  <section class="card-flat p-4 sm:p-5 border-2 border-loss bg-red-50/40" id="not-verified-section">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-red-200 mb-3">
+      <div>
+        <h2 class="text-[18px] font-bold text-loss flex items-center gap-2">
+          &#9888; Not Verified ({{ unverified_cards|length }})
+        </h2>
+        <p class="text-xs text-body mt-0.5">
+          Bills below are not yet verified or have conflicts. Verify each bill to move it out of this section.
+        </p>
+      </div>
+    </div>
+    <div class="divide-y divide-red-200">
+      {% for uc in unverified_cards %}
+      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-bold text-heading text-sm">EST. No. {{ uc.bill.bill_number }}</span>
+            <span class="px-2 py-0.5 rounded bg-white border border-loss text-loss text-[11px] font-bold uppercase">
+              {% if uc.bill.is_duplicate_conflict %}Duplicate Conflict{% else %}Not Verified{% endif %}
+            </span>
+          </div>
+          <p class="text-xs text-muted mt-0.5">
+            Date: <strong>{% if uc.bill.bill_date %}{{ uc.bill.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %}</strong>
+            {% if uc.bill.customer_name %} · {{ uc.bill.customer_name }}{% endif %}
+            · PDF: {{ uc.bill.source_file }}
+          </p>
+          <p class="text-xs text-body mt-0.5 tabular-nums">
+            Total SP: <strong>{{ uc.total_sp|inr }}</strong> ·
+            Total CP: <strong>{% if uc.cp_is_pending %}{{ uc.total_cp|inr }} (Pending {{ uc.pending_cp_count }}){% else %}{{ uc.total_cp|inr }}{% endif %}</strong>
+          </p>
+        </div>
+        <a href="?mode=single&bill_id={{ uc.bill.id }}{% if selected_pdf %}&pdf_id={{ selected_pdf.id }}{% endif %}"
+           class="btn-outline text-xs border-loss text-loss hover:bg-red-100 shrink-0">
+          Review &amp; Verify &rarr;
+        </a>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <div class="p-3.5 rounded-[10px] bg-mint-50 border border-mint-200 text-forest text-xs sm:text-sm font-bold flex items-center justify-between">
+    <span>&#10003; All {{ total_bills }} bill{{ total_bills|pluralize }} in this view are Verified.</span>
+    <span class="text-xs font-semibold">Batch Date: {{ batch.upload_date|date:"d-m-Y" }}</span>
+  </div>
+  {% endif %}
+  {% endif %}
+
   {% if not bills %}
   <div class="card-flat p-8 text-center">
     <p class="text-base font-semibold text-heading mb-2">No bills found in this batch.</p>
@@ -92,7 +190,8 @@
   </div>
   {% endif %}
 
-  {% for bill in bills %}
+  {% for card in cards %}
+  {% with bill=card.bill %}
   <article class="card-flat p-4 sm:p-6">
     <!-- Bill Status Header -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-line mb-4">
@@ -105,7 +204,7 @@
             </span>
           {% else %}
             <span class="px-3 py-1 rounded-[4px] bg-red-50 text-loss border border-loss text-xs font-bold uppercase">
-              &#9888; Needs Review
+              &#9888; Not Verified
             </span>
           {% endif %}
           {% if not bill.is_active %}
@@ -113,7 +212,8 @@
           {% endif %}
         </div>
         <p class="text-xs text-muted mt-1">
-          File: {{ bill.source_file }} · Page {{ bill.source_pages|join:", " }}
+          Date: <strong>{% if bill.bill_date %}{{ bill.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %}</strong>
+          · File: {{ bill.source_file }} · Page {{ bill.source_pages|join:", " }}
           {% if bill.qty_summary %}
             · Qty: {% for q in bill.qty_summary %}{{ q.qty }} {{ q.unit }}{% if not forloop.last %} / {% endif %}{% endfor %}
           {% endif %}
@@ -172,6 +272,7 @@
       <form method="post" action="{% url 'save_bill_review' bill.id %}" class="lg:col-span-7 space-y-4">
         {% csrf_token %}
         <input type="hidden" name="review_mode" value="{{ mode }}" />
+        <input type="hidden" name="review_filter" value="{{ filter_mode }}" />
         {% if selected_pdf %}<input type="hidden" name="review_pdf_id" value="{{ selected_pdf.id }}" />{% endif %}
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
@@ -273,6 +374,30 @@
           </div>
         </div>
 
+        <!-- Per-bill Total SP & Total CP Summary -->
+        <div class="p-3 rounded-[8px] bg-mint-50 border border-mint-200 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
+          <div>
+            <span class="text-muted block uppercase font-semibold">Total Selling Price (SP)</span>
+            <span class="text-base font-bold text-heading">{{ card.total_sp|inr }}</span>
+          </div>
+          <div>
+            <span class="text-muted block uppercase font-semibold">Total Cost Price (CP)</span>
+            <span class="text-base font-bold {% if card.cp_is_pending %}text-loss{% else %}text-heading{% endif %}">
+              {% if card.cp_is_pending %}
+                {{ card.total_cp|inr }} <span class="text-[11px] font-semibold">(Pending {{ card.pending_cp_count }})</span>
+              {% else %}
+                {{ card.total_cp|inr }}
+              {% endif %}
+            </span>
+          </div>
+          <div>
+            <span class="text-muted block uppercase font-semibold">Bill Net Profit</span>
+            <span class="text-base font-bold {% if card.profit.is_pending %}text-muted{% elif card.profit.has_loss %}text-loss{% else %}text-primary{% endif %}">
+              {% if card.profit.is_pending %}Pending{% else %}{{ card.profit.net_profit|inr }}{% endif %}
+            </span>
+          </div>
+        </div>
+
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
           <label class="inline-flex items-center gap-2 text-sm font-medium text-heading cursor-pointer min-h-[44px]">
             <input type="checkbox" name="confirm_verified" value="1" class="min-w-[20px] min-h-[20px]"
@@ -300,27 +425,58 @@
       </div>
     </div>
   </article>
+  {% endwith %}
   {% endfor %}
 
   {% if bills %}
+  <!-- Overall Review Totals Summary (End of Middle Page) -->
+  <div class="card-flat p-5 border-2 border-primary/40 bg-white">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-line mb-4">
+      <div>
+        <h3 class="text-[18px] font-bold text-heading">Overall Review Totals</h3>
+        <p class="text-xs text-muted">
+          Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · {{ total_bills }} bill{{ total_bills|pluralize }}
+          ({{ verified_cards|length }} Verified · {{ unverified_cards|length }} Not Verified)
+        </p>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 tabular-nums">
+      <div class="p-4 rounded-[8px] bg-tint border border-cardborder">
+        <span class="text-xs font-bold uppercase tracking-wider text-muted block mb-1">Total Cost Price (CP)</span>
+        <span class="text-[24px] font-bold text-heading">{{ review_total_cp|inr }}</span>
+        {% if review_pending_cp_count > 0 %}
+        <span class="text-xs font-semibold text-loss block mt-1">{{ review_pending_cp_count }} item(s) still pending employee CP</span>
+        {% else %}
+        <span class="text-xs font-semibold text-primary block mt-1">All item cost prices entered</span>
+        {% endif %}
+      </div>
+      <div class="p-4 rounded-[8px] bg-mint-50 border border-mint-200">
+        <span class="text-xs font-bold uppercase tracking-wider text-forest block mb-1">Total Selling Price (SP)</span>
+        <span class="text-[24px] font-bold text-heading">{{ review_total_sp|inr }}</span>
+        <span class="text-xs text-muted block mt-1">Across {{ total_bills }} bill{{ total_bills|pluralize }}</span>
+      </div>
+    </div>
+  </div>
+
   <!-- Bottom Next Step Callout -->
   <div class="p-4 sm:p-5 rounded-[12px] bg-forest text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
     <div>
       <p class="text-xs uppercase tracking-wider text-mint-200 font-bold">Done reviewing?</p>
-      <h3 class="text-base sm:text-lg font-bold">Ready to enter or verify Cost Prices (CP)</h3>
+      <h3 class="text-base sm:text-lg font-bold">View Final PDF Profit &amp; Loss Statement</h3>
       <p class="text-xs text-mint-100 mt-0.5">
-        Once cost prices are entered, item-level profit and final statements will calculate automatically.
+        Once bills are verified and employee cost prices are entered, item-level profit and final statements calculate automatically.
       </p>
     </div>
     <div class="flex items-center gap-2 shrink-0">
       <a href="{% url 'upload_page' %}" class="px-4 py-2.5 rounded-[8px] bg-white/10 hover:bg-white/20 text-white font-semibold text-xs inline-flex items-center">
         &larr; Back to Upload
       </a>
-      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="px-5 py-3 rounded-[8px] bg-white text-forest hover:bg-mint-50 font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow">
-        Proceed to Step 3: Enter Cost Price (CP) &rarr;
+      <a href="{% url 'report_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="px-5 py-3 rounded-[8px] bg-white text-forest hover:bg-mint-50 font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow">
+        Proceed to Step 3: PDF Profit Statement &rarr;
       </a>
     </div>
   </div>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}

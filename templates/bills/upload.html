@@ -1,7 +1,8 @@
 {% extends "bills/base.html" %}
-{% block title %}Upload PDFs — {{ showroom_name }}{% endblock %}
-{% block band_eyebrow %}{{ batch.label }} · {{ today_str }}{% endblock %}
-{% block band_title %}Upload Today's Sales Bills{% endblock %}
+{% load indian_format %}
+{% block title %}{% if is_master_admin %}Today's Business Overview{% else %}Upload PDFs{% endif %} — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}{{ batch.label }} · Date: {{ batch.upload_date|date:"d-m-Y" }}{% endblock %}
+{% block band_title %}{% if is_master_admin %}Today's Business Overview{% else %}Upload Today's Sales Bills{% endif %}{% endblock %}
 
 {% block band_action %}
 <form method="post" action="{% url 'create_new_batch' %}">
@@ -12,28 +13,156 @@
 
 {% block content %}
 <div class="space-y-6">
+  {% if is_master_admin %}
+  <!-- MASTER ADMIN: Clean PDF Verification List First (No Cluttered KPI Boxes) -->
+  <div class="card-flat p-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 pb-3 border-b border-line">
+      <div>
+        <h2 class="text-[18px] font-bold text-heading">Uploaded PDFs ({{ pdfs|length }})</h2>
+        <p class="text-xs text-muted mt-0.5">
+          Batch: <strong>{{ batch.label }}</strong> · Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong>
+          {% if admin_stats.not_verified_count > 0 %}
+            · <span class="text-loss font-bold">{{ admin_stats.not_verified_count }} bill{{ admin_stats.not_verified_count|pluralize }} unverified</span>
+          {% elif pdfs %}
+            · <span class="text-primary font-semibold">All PDFs verified &#10003;</span>
+          {% endif %}
+        </p>
+      </div>
+      {% if pdfs %}
+      <div class="flex flex-wrap items-center gap-2">
+        {% if admin_stats.not_verified_count > 0 %}
+        <a href="{% url 'review_page' %}?filter=unverified" class="btn-outline text-xs border-loss text-loss hover:bg-red-50">
+          Unverified PDFs ({{ admin_stats.not_verified_count }}) &rarr;
+        </a>
+        {% endif %}
+        <a href="{% url 'report_page' %}" class="btn-outline text-xs">Profit Statement &rarr;</a>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if admin_pdf_rows %}
+    <div class="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <input id="admin-pdf-live-search" type="text"
+             placeholder="Type to search PDF or employee (instant filter)..."
+             class="min-h-[40px] px-3 py-2 border border-cardborder rounded-[8px] text-sm w-full sm:w-80 bg-white" />
+      <span id="admin-pdf-match-count" class="text-xs text-muted"></span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-line text-xs uppercase text-muted">
+            <th class="py-2.5 px-3 text-left font-semibold whitespace-nowrap">PDF File</th>
+            <th class="py-2.5 px-3 text-left font-semibold whitespace-nowrap">Employee</th>
+            <th class="py-2.5 px-3 text-right font-semibold whitespace-nowrap">Bills</th>
+            <th class="py-2.5 px-3 text-center font-semibold whitespace-nowrap">Status</th>
+            <th class="py-2.5 px-3 text-center font-semibold whitespace-nowrap">Employee CP</th>
+            <th class="py-2.5 px-3 text-right font-semibold whitespace-nowrap">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="admin-pdf-tbody" class="divide-y divide-line tabular-nums">
+          {% for row in admin_pdf_rows %}
+          <tr class="admin-pdf-row"
+              data-search="{{ row.pdf.original_filename|lower }} {{ row.pdf.uploaded_by.username|default:''|lower }} {% if row.not_verified_count > 0 %}unverified{% else %}verified{% endif %}">
+            <td class="py-3 px-3 font-bold text-heading min-w-[180px]">{{ row.pdf.original_filename }}</td>
+            <td class="py-3 px-3 text-xs text-muted whitespace-nowrap">{{ row.pdf.uploaded_by.username|default:"-" }}</td>
+            <td class="py-3 px-3 text-right font-semibold whitespace-nowrap">{{ row.bill_count }}</td>
+            <td class="py-3 px-3 text-center whitespace-nowrap">
+              {% if row.pdf.status != 'completed' %}
+                <span class="px-2 py-0.5 rounded bg-tint text-muted text-xs font-semibold">{{ row.pdf.status|title }}</span>
+              {% elif row.not_verified_count > 0 %}
+                <span class="px-2.5 py-0.5 rounded bg-red-50 border border-loss text-loss text-xs font-bold uppercase">Unverified ({{ row.not_verified_count }})</span>
+              {% else %}
+                <span class="px-2.5 py-0.5 rounded bg-mint-100 text-forest text-xs font-bold">&#10003; Verified</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-3 text-center whitespace-nowrap">
+              {% if row.pending_cp_lines > 0 %}
+                <span class="px-2 py-0.5 rounded bg-red-50 text-loss text-xs font-bold">{{ row.pending_cp_lines }} Pending</span>
+              {% elif row.bill_count > 0 %}
+                <span class="px-2 py-0.5 rounded bg-mint-100 text-forest text-xs font-bold">All Priced</span>
+              {% else %}
+                <span class="text-xs text-muted">-</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-3 text-right whitespace-nowrap">
+              <div class="inline-flex items-center gap-1.5">
+                {% if row.pdf.status == 'completed' %}
+                <a href="{% url 'review_page' %}?pdf_id={{ row.pdf.id }}"
+                   class="px-2.5 py-1 rounded-[6px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
+                  Open &amp; Review
+                </a>
+                <a href="{% url 'report_page' %}?pdf_id={{ row.pdf.id }}"
+                   class="px-2.5 py-1 rounded-[6px] border border-cardborder text-body hover:border-primary text-xs font-semibold">
+                  Statement
+                </a>
+                {% endif %}
+                <form method="post" action="{% url 'delete_uploaded_pdf' row.pdf.id %}"
+                      onsubmit="return confirm('Remove {{ row.pdf.original_filename|escapejs }} and its bills from this batch?');" class="inline">
+                  {% csrf_token %}
+                  <button type="submit"
+                          class="px-2 py-1 rounded-[6px] border border-cardborder text-muted hover:text-loss hover:border-loss text-xs font-semibold">
+                    Remove
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-muted py-4">No PDFs uploaded yet for {{ batch.upload_date|date:"d-m-Y" }}.</p>
+    {% endif %}
+  </div>
+
+  <!-- Quiet Optional Manual Upload -->
+  <div id="drop-zone"
+       class="px-4 py-3 rounded-[10px] border border-dashed border-cardborder bg-white/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors">
+    <p class="text-xs text-muted">
+      Need to upload a PDF manually? Drag &amp; drop here or click to select (max {{ max_mb }} MB).
+    </p>
+    <div>
+      <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
+      <button type="button" id="pick-files-btn" class="text-xs font-bold text-primary hover:underline">
+        + Upload PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- Live Per-File Upload Status -->
+  <div id="upload-queue-card" class="card-flat p-5 hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+      <div>
+        <h2 class="text-[18px] font-bold text-heading">Upload &amp; Extraction Queue</h2>
+        <p class="text-xs text-muted">Reading invoices in real-time...</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review One-by-One &rarr;</a>
+        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review All Bills &rarr;</a>
+      </div>
+    </div>
+    <ul id="upload-list" class="divide-y divide-line"></ul>
+  </div>
+
+  {% else %}
+  <!-- EMPLOYEE: Upload-First Layout -->
   <!-- Step Guidance Hero Card -->
   <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
     <div>
       <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-mint-100 text-forest mb-1.5">
-        Step 1 of {% if is_master_admin %}4{% else %}2{% endif %} · Upload Bills
+        Step 1 of 2 · Upload Bills
       </span>
       <h2 class="text-lg font-bold text-heading">Upload Today's Sales Invoices</h2>
       <p class="text-xs sm:text-sm text-muted mt-0.5">
-        Upload single or multi-page PDF bills. Customer names, items, sizes, rates, and taxes are extracted automatically.
+        Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · Upload single or multi-page PDF bills. Customer names, items, sizes, rates, and taxes are extracted automatically.
       </p>
     </div>
     {% if pdfs %}
     <div class="flex items-center gap-2 shrink-0">
-      {% if is_master_admin %}
-      <a href="{% url 'review_page' %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
-        Proceed to Step 2: Review Bills &rarr;
-      </a>
-      {% else %}
       <a href="{% url 'cost_entry_page' %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-2">
         Proceed to Step 2: Enter Cost (CP) &rarr;
       </a>
-      {% endif %}
     </div>
     {% endif %}
   </div>
@@ -61,14 +190,7 @@
         <h2 class="text-[18px] font-bold text-heading">Upload &amp; Extraction Queue</h2>
         <p class="text-xs text-muted">Reading invoices in real-time...</p>
       </div>
-      {% if is_master_admin %}
-      <div class="flex flex-wrap items-center gap-2">
-        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review One-by-One &rarr;</a>
-        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review All Bills &rarr;</a>
-      </div>
-      {% else %}
       <a href="{% url 'cost_entry_page' %}" class="btn-outline text-xs">Go to Cost Entry &rarr;</a>
-      {% endif %}
     </div>
     <ul id="upload-list" class="divide-y divide-line"></ul>
   </div>
@@ -78,14 +200,8 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 pb-3 border-b border-line">
       <div>
         <h2 class="text-[18px] font-bold text-heading">Uploaded PDFs in This Batch ({{ pdfs|length }})</h2>
-        <p class="text-xs text-muted">Files already ingested and parsed today</p>
+        <p class="text-xs text-muted">Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · Files already ingested and parsed</p>
       </div>
-      {% if pdfs and is_master_admin %}
-      <div class="flex flex-wrap items-center gap-2">
-        <a href="{% url 'review_page' %}?mode=single" class="btn-outline text-xs">Review One-by-One</a>
-        <a href="{% url 'review_page' %}?mode=batch" class="btn-outline text-xs">Review All ({{ flow_stats.bill_count }} bills) &rarr;</a>
-      </div>
-      {% endif %}
     </div>
     {% if pdfs %}
     <ul class="divide-y divide-line">
@@ -115,17 +231,10 @@
           {% endif %}
 
           {% if pdf.status == 'completed' %}
-            {% if is_master_admin %}
-            <a href="{% url 'review_page' %}?pdf_id={{ pdf.id }}"
-               class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
-              Review This PDF &rarr;
-            </a>
-            {% else %}
             <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"
                class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
               Enter Cost (CP) &rarr;
             </a>
-            {% endif %}
           {% endif %}
           <form method="post" action="{% url 'delete_uploaded_pdf' pdf.id %}"
                 onsubmit="return confirm('Remove {{ pdf.original_filename|escapejs }} and its bills from this batch?');">
@@ -145,29 +254,20 @@
       <div>
         <p class="text-xs uppercase tracking-wider text-mint-200 font-bold">Ready for Next Step</p>
         <p class="text-sm font-semibold mt-0.5">
-          {% if is_master_admin %}
-            {{ flow_stats.bill_count }} bill{{ flow_stats.bill_count|pluralize }} extracted across {{ pdfs|length }} PDF{{ pdfs|length|pluralize }}.
-          {% else %}
-            All uploaded PDFs are ready for cost price (CP) entry.
-          {% endif %}
+          All uploaded PDFs are ready for cost price (CP) entry.
         </p>
       </div>
       <div>
-        {% if is_master_admin %}
-        <a href="{% url 'review_page' %}" class="px-4 py-2 rounded-[6px] bg-white text-forest hover:bg-mint-50 font-bold text-xs inline-flex items-center gap-1.5 shadow">
-          Proceed to Step 2: Review Bills &rarr;
-        </a>
-        {% else %}
         <a href="{% url 'cost_entry_page' %}" class="px-4 py-2 rounded-[6px] bg-white text-forest hover:bg-mint-50 font-bold text-xs inline-flex items-center gap-1.5 shadow">
           Proceed to Step 2: Enter Cost (CP) &rarr;
         </a>
-        {% endif %}
       </div>
     </div>
     {% else %}
     <p class="text-sm text-muted py-4">No PDFs uploaded in this batch yet. Use the upload box above to start.</p>
     {% endif %}
   </div>
+  {% endif %}
 </div>
 
 <script>
@@ -286,6 +386,25 @@
       };
       statusWrap.appendChild(retryBtn);
     }
+  }
+
+  const adminPdfSearch = document.getElementById('admin-pdf-live-search');
+  if (adminPdfSearch) {
+    const rows = Array.from(document.querySelectorAll('.admin-pdf-row'));
+    const countEl = document.getElementById('admin-pdf-match-count');
+    adminPdfSearch.addEventListener('input', () => {
+      const q = adminPdfSearch.value.trim().toLowerCase();
+      let shown = 0;
+      rows.forEach((tr) => {
+        const hay = tr.dataset.search || '';
+        const match = !q || hay.includes(q);
+        tr.classList.toggle('hidden', !match);
+        if (match) shown += 1;
+      });
+      if (countEl) {
+        countEl.textContent = q ? `${shown} of ${rows.length} PDF(s) matched` : '';
+      }
+    });
   }
 </script>
 {% endblock %}

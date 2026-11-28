@@ -58,18 +58,18 @@
   {% if batch_pdfs %}
   <div class="card-flat p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <form method="get" class="inline-flex flex-wrap items-center gap-2">
-      <label for="cost_pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">PDF / Person:</label>
-      <select id="cost_pdf_filter" name="pdf_id" onchange="this.form.submit()"
-              class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading">
-        <option value="">All PDFs in Batch</option>
+      <label for="cost_pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">Search PDF:</label>
+      <input id="cost_pdf_filter" name="pdf_q" type="text" list="cost-pdf-suggestions"
+             value="{{ pdf_q }}" placeholder="Type PDF name..."
+             class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading w-60" />
+      <datalist id="cost-pdf-suggestions">
         {% for p in batch_pdfs %}
-        <option value="{{ p.id }}" {% if selected_pdf and selected_pdf.id == p.id %}selected{% endif %}>
-          {{ p.original_filename }} ({{ p.bills.count }} bills)
-        </option>
+        <option value="{{ p.original_filename }}"></option>
         {% endfor %}
-      </select>
+      </datalist>
+      <button type="submit" class="btn-outline text-xs">Search</button>
     </form>
-    {% if selected_pdf %}
+    {% if selected_pdf or pdf_q %}
     <a href="{% url 'cost_entry_page' %}?pdf_id=" class="btn-outline text-xs">Show All PDFs in Batch</a>
     {% endif %}
   </div>
@@ -106,17 +106,31 @@
   </div>
   {% endif %}
 
+  <div class="flex items-center justify-between px-4 py-2.5 rounded-[10px] bg-white border border-cardborder shadow-sm">
+    <div class="flex items-center gap-2">
+      <span class="px-2.5 py-0.5 rounded bg-mint-100 text-forest text-xs font-bold uppercase tracking-wider">Upload Date</span>
+      <h2 class="text-base font-bold text-heading">{{ batch.upload_date|date:"d-m-Y" }} ({{ batch.label }})</h2>
+    </div>
+    <span class="text-xs font-semibold text-muted">{{ bill_cards|length }} bill{{ bill_cards|length|pluralize }}</span>
+  </div>
+
   {% for card in bill_cards %}
-  <section class="card-flat p-4 sm:p-6" id="bill-card-{{ card.bill.id }}">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-line mb-4">
-      <div>
-        <h2 class="text-[20px] font-bold text-heading">
-          Bill #{{ card.bill.bill_number }}
-          <span class="text-sm font-normal text-muted ml-2">
-            {% if card.bill.bill_date %}{{ card.bill.bill_date|date:"d-m-Y" }}{% endif %}
-            {% if card.bill.customer_name %} · {{ card.bill.customer_name }}{% endif %}
-          </span>
-        </h2>
+  <section class="card-flat p-4 sm:p-6 {% if card.profit.is_pending %}border-2 border-loss bg-red-50/30{% endif %}" id="bill-card-{{ card.bill.id }}">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-line mb-4">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-[20px] font-bold text-heading">
+              Bill #{{ card.bill.bill_number }}
+              <span class="text-sm font-normal text-muted ml-2">
+                {% if card.bill.bill_date %}{{ card.bill.bill_date|date:"d-m-Y" }}{% else %}Unknown Date{% endif %}
+                {% if card.bill.customer_name %} · {{ card.bill.customer_name }}{% endif %}
+              </span>
+            </h2>
+            <span id="bill-pending-badge-{{ card.bill.id }}"
+                  class="px-2.5 py-0.5 rounded-[4px] bg-red-100 border border-loss text-loss text-xs font-bold uppercase {% if not card.profit.is_pending %}hidden{% endif %}">
+              &#9888; CP Pending ({{ card.profit.pending_line_count }})
+            </span>
+          </div>
         {% if card.bill.is_duplicate_conflict %}
           <div class="mt-2 p-2.5 rounded-[6px] bg-red-50 border border-loss text-xs text-loss">
             <span class="font-bold">&#9888; Security Alert: Duplicate Bill Detected.</span>
@@ -164,109 +178,100 @@
 
     <!-- Side-by-side: CP Entry Rows (Left) + Source PDF Page Preview (Right) -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-7">
+      <div class="lg:col-span-8">
         <!-- Ruled Rows -->
-        <div class="divide-y divide-line">
+        <div class="divide-y divide-line space-y-2">
           {% for item in card.lines %}
-          <div class="py-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center" data-line-row="{{ item.line.id }}">
-            <div class="sm:col-span-5 space-y-1">
-              <div class="flex items-start gap-2">
-                <span class="text-xs font-bold text-muted mt-0.5">#{{ item.line.serial_no }}</span>
-                <div>
-                  <p class="font-semibold text-heading text-sm">{{ item.line.raw_description }}</p>
-                  <p class="text-xs text-muted">
+          <div class="py-4 px-4 rounded-[8px] space-y-3 transition-colors {% if item.profit.is_pending %}bg-red-100/80 border-l-4 border-loss{% else %}bg-white{% endif %}" data-line-row="{{ item.line.id }}">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-start gap-2 min-w-0">
+                <span class="text-xs font-bold text-muted mt-0.5 shrink-0">#{{ item.line.serial_no }}</span>
+                <div class="min-w-0">
+                  <p class="font-semibold text-heading text-sm break-words">{{ item.line.raw_description }}</p>
+                  <p class="text-xs text-muted mt-0.5">
                     {{ item.line.category }}
                     {% if item.line.brand != 'Unknown' %} · {{ item.line.brand }}{% endif %}
                     {% if item.line.thickness != 'Unknown' %} · {{ item.line.thickness }}{% endif %}
                   </p>
                 </div>
               </div>
-
-              {% if item.line.is_truncated %}
-              <div class="mt-2 p-2.5 rounded-[8px] bg-highlight border border-cardborder">
-                <label for="size_{{ item.line.id }}" class="block text-xs font-bold text-heading mb-1">
-                  Truncated Description — Enter Full Size (optional):
-                </label>
-                <input id="size_{{ item.line.id }}" type="text"
-                       value="{{ item.line.full_size_note }}"
-                       placeholder="e.g. 2.29 X 0.91"
-                       data-size-for="{{ item.line.id }}"
-                       class="size-note-input w-full min-h-[44px] px-2.5 py-1.5 border border-cardborder rounded-[4px] bg-white text-sm" />
-              </div>
-              {% endif %}
-
-              {% if item.alias_suggestion %}
-              <div class="mt-2 p-2.5 rounded-[8px] bg-mint-50 border border-mint-200 flex items-center justify-between gap-2">
-                <span class="text-xs text-forest font-medium">
-                  Is this the same product as <strong>{{ item.alias_suggestion.canonical_name }}</strong>?
-                </span>
-                <form method="post" action="{% url 'link_product_alias' %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="line_id" value="{{ item.line.id }}" />
-                  <input type="hidden" name="product_id" value="{{ item.alias_suggestion.id }}" />
-                  {% if selected_pdf %}<input type="hidden" name="pdf_id" value="{{ selected_pdf.id }}" />{% endif %}
-                  <button type="submit" class="btn-outline text-xs py-1 px-2.5 min-h-[36px]">Yes, Link Product</button>
-                </form>
-              </div>
-              {% endif %}
-            </div>
-
-            <div class="sm:col-span-2 flex sm:block justify-between text-sm tabular-nums sm:text-right">
-              <span class="text-muted sm:hidden">Qty</span>
-              <span class="font-medium text-heading">{{ item.line.quantity|floatformat:2 }} {{ item.line.unit }}</span>
-            </div>
-
-            <div class="sm:col-span-1 flex sm:block justify-between text-sm tabular-nums sm:text-right">
-              <span class="text-muted sm:hidden">SP / unit</span>
-              <span class="font-medium text-heading">{{ item.line.selling_price|inr }}</span>
-            </div>
-
-            <div class="sm:col-span-2">
-              <label for="cp_{{ item.line.id }}" class="block text-xs font-semibold text-heading mb-1">
-                CP / {{ item.line.unit }}
-                {% if item.line.is_prefilled_cost %}
-                <span class="inline-block ml-1 px-1.5 py-0.5 bg-highlight text-heading rounded text-[10px] font-bold">
-                  last cost - please check
-                </span>
-                {% endif %}
-              </label>
-              <input id="cp_{{ item.line.id }}"
-                     type="text"
-                     inputmode="decimal"
-                     data-line-id="{{ item.line.id }}"
-                     value="{% if item.line.cost_price_per_unit is not None %}{{ item.line.cost_price_per_unit }}{% endif %}"
-                     placeholder="Enter CP"
-                     class="cp-input w-full min-h-[44px] px-2.5 py-2 border-2 border-cardborder rounded-[4px] bg-white text-right tabular-nums text-base font-semibold text-heading" />
-              <span id="save-status-{{ item.line.id }}" class="block text-[11px] font-semibold mt-0.5 text-muted"></span>
-            </div>
-
-            <div class="sm:col-span-2 flex sm:block justify-between items-center sm:text-right tabular-nums">
-              {% if is_master_admin %}
-              <span class="text-xs text-muted sm:hidden">Line Profit</span>
-              <div>
+              <div class="shrink-0 text-right tabular-nums">
+                {% if is_master_admin %}
                 <span id="line-profit-{{ item.line.id }}"
                       class="text-sm font-bold {% if item.profit.is_pending %}text-muted{% elif item.profit.is_loss %}text-loss{% else %}text-primary{% endif %}">
-                  {% if item.profit.is_pending %}
-                    Pending
-                  {% elif item.profit.is_loss %}
-                    LOSS {{ item.profit.line_profit|inr }}
-                  {% else %}
-                    {{ item.profit.line_profit|inr }}
-                  {% endif %}
+                  {% if item.profit.is_pending %}Pending{% elif item.profit.is_loss %}LOSS {{ item.profit.line_profit|inr }}{% else %}{{ item.profit.line_profit|inr }}{% endif %}
                 </span>
                 <span id="line-warn-{{ item.line.id }}"
                       class="block text-[11px] font-bold text-loss {% if not item.profit.cp_higher_than_sp %}hidden{% endif %}">
                   &#9888; CP &gt; SP (Loss)
                 </span>
+                {% else %}
+                <span id="line-profit-{{ item.line.id }}"
+                      class="text-xs font-bold {% if item.profit.is_pending %}px-2.5 py-1 rounded bg-loss text-white{% else %}px-2.5 py-1 rounded bg-mint-100 text-forest{% endif %}">
+                  {% if item.profit.is_pending %}PENDING{% else %}Entered{% endif %}
+                </span>
+                <span id="line-warn-{{ item.line.id }}" class="hidden"></span>
+                {% endif %}
               </div>
-              {% else %}
-              <span class="text-xs text-muted sm:hidden">Status</span>
-              <span id="line-profit-{{ item.line.id }}"
-                    class="text-xs font-bold {% if item.profit.is_pending %}text-muted{% else %}text-primary{% endif %}">
-                {% if item.profit.is_pending %}Pending{% else %}Entered{% endif %}
+            </div>
+
+            {% if item.line.is_truncated %}
+            <div class="p-2.5 rounded-[8px] bg-highlight border border-cardborder">
+              <label for="size_{{ item.line.id }}" class="block text-xs font-bold text-heading mb-1">
+                Truncated Description — Enter Full Size (optional):
+              </label>
+              <input id="size_{{ item.line.id }}" type="text"
+                     value="{{ item.line.full_size_note }}"
+                     placeholder="e.g. 2.29 X 0.91"
+                     data-size-for="{{ item.line.id }}"
+                     class="size-note-input w-full min-h-[44px] px-2.5 py-1.5 border border-cardborder rounded-[4px] bg-white text-sm" />
+            </div>
+            {% endif %}
+
+            {% if item.alias_suggestion %}
+            <div class="p-2.5 rounded-[8px] bg-mint-50 border border-mint-200 flex items-center justify-between gap-2">
+              <span class="text-xs text-forest font-medium">
+                Is this the same product as <strong>{{ item.alias_suggestion.canonical_name }}</strong>?
               </span>
-              <span id="line-warn-{{ item.line.id }}" class="hidden"></span>
-              {% endif %}
+              <form method="post" action="{% url 'link_product_alias' %}">
+                {% csrf_token %}
+                <input type="hidden" name="line_id" value="{{ item.line.id }}" />
+                <input type="hidden" name="product_id" value="{{ item.alias_suggestion.id }}" />
+                {% if selected_pdf %}<input type="hidden" name="pdf_id" value="{{ selected_pdf.id }}" />{% endif %}
+                <button type="submit" class="btn-outline text-xs py-1 px-2.5 min-h-[36px]">Yes, Link Product</button>
+              </form>
+            </div>
+            {% endif %}
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-1">
+              <div class="p-2.5 rounded-[6px] bg-white/80 border border-line flex sm:block justify-between items-center tabular-nums">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-muted block">Quantity</span>
+                <span class="text-sm font-bold text-heading whitespace-nowrap">{{ item.line.quantity|floatformat:2 }} {{ item.line.unit }}</span>
+              </div>
+
+              <div class="p-2.5 rounded-[6px] bg-white/80 border border-line flex sm:block justify-between items-center tabular-nums">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-muted block">SP / {{ item.line.unit }}</span>
+                <span class="text-sm font-bold text-heading whitespace-nowrap">{{ item.line.selling_price|inr }}</span>
+              </div>
+
+              <div>
+                <label for="cp_{{ item.line.id }}" class="block text-xs font-semibold text-heading mb-1">
+                  CP / {{ item.line.unit }}
+                  {% if item.line.is_prefilled_cost %}
+                  <span class="inline-block ml-1 px-1.5 py-0.5 bg-highlight text-heading rounded text-[10px] font-bold">
+                    last cost - please check
+                  </span>
+                  {% endif %}
+                </label>
+                <input id="cp_{{ item.line.id }}"
+                       type="text"
+                       inputmode="decimal"
+                       data-line-id="{{ item.line.id }}"
+                       value="{% if item.line.cost_price_per_unit is not None %}{{ item.line.cost_price_per_unit }}{% endif %}"
+                       placeholder="Enter CP"
+                       class="cp-input w-full min-h-[44px] px-3 py-2 border-2 {% if item.profit.is_pending %}border-loss bg-white{% else %}border-cardborder bg-white{% endif %} rounded-[6px] text-right tabular-nums text-base font-semibold text-heading" />
+                <span id="save-status-{{ item.line.id }}" class="block text-[11px] font-semibold mt-0.5 text-muted"></span>
+              </div>
             </div>
           </div>
           {% endfor %}
@@ -296,7 +301,7 @@
       </div>
 
       <!-- Source PDF Page Preview beside CP Entry -->
-      <div class="lg:col-span-5 space-y-3">
+      <div class="lg:col-span-4 space-y-3">
         <div class="flex items-center justify-between">
           <p class="text-xs font-bold uppercase tracking-wider text-muted">Source PDF Page ({{ card.bill.source_file }})</p>
         </div>
@@ -409,9 +414,20 @@
 
       const lpEl = document.getElementById(`line-profit-${lineId}`);
       const warnEl = document.getElementById(`line-warn-${lineId}`);
+      const rowEl = document.querySelector(`[data-line-row="${lineId}"]`);
+      if (rowEl) {
+        rowEl.classList.toggle('bg-red-100/80', data.is_pending);
+        rowEl.classList.toggle('border-l-4', data.is_pending);
+        rowEl.classList.toggle('border-loss', data.is_pending);
+      }
+      inputEl.classList.toggle('border-loss', data.is_pending);
+      inputEl.classList.toggle('border-cardborder', !data.is_pending);
+
       if (data.profit_hidden) {
-        lpEl.className = data.is_pending ? 'text-xs font-bold text-muted' : 'text-xs font-bold text-primary';
-        lpEl.textContent = data.is_pending ? 'Pending' : 'Entered';
+        lpEl.className = data.is_pending
+          ? 'text-xs font-bold px-2.5 py-1 rounded bg-loss text-white'
+          : 'text-xs font-bold px-2.5 py-1 rounded bg-mint-100 text-forest';
+        lpEl.textContent = data.is_pending ? 'PENDING' : 'Entered';
       } else if (data.is_pending) {
         lpEl.className = 'text-base font-bold text-muted';
         lpEl.textContent = 'Pending';
@@ -424,6 +440,17 @@
         lpEl.className = 'text-base font-bold text-primary';
         lpEl.textContent = formatINR(data.line_profit);
         warnEl.classList.toggle('hidden', !data.cp_higher_than_sp);
+      }
+
+      const cardEl = document.getElementById(`bill-card-${data.bill_id}`);
+      const cardBadgeEl = document.getElementById(`bill-pending-badge-${data.bill_id}`);
+      if (cardEl) {
+        cardEl.classList.toggle('border-2', data.bill_is_pending);
+        cardEl.classList.toggle('border-loss', data.bill_is_pending);
+        cardEl.classList.toggle('bg-red-50/30', data.bill_is_pending);
+      }
+      if (cardBadgeEl) {
+        cardBadgeEl.classList.toggle('hidden', !data.bill_is_pending);
       }
 
       const bpEl = document.getElementById(`bill-profit-${data.bill_id}`);

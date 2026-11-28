@@ -30,14 +30,24 @@ class PdfUploadError(Exception):
 def _resolve_product_for_line(raw_description: str, is_truncated: bool) -> Product | None:
     """
     Never match or reuse a product/cost for a truncated description.
-    Only match confirmed Product or ProductAlias for non-truncated descriptions.
+    Only match confirmed Product or ProductAlias for non-truncated descriptions (case-insensitive).
     """
     if is_truncated:
         return None
-    alias = ProductAlias.objects.filter(alias_name=raw_description, confirmed=True).select_related("product").first()
+    normalized = " ".join(raw_description.split())
+    alias = (
+        ProductAlias.objects.filter(alias_name__iexact=normalized, confirmed=True)
+        .select_related("product")
+        .first()
+    )
     if alias:
         return alias.product
-    return Product.objects.filter(canonical_name=raw_description).first()
+    prod = Product.objects.filter(canonical_name__iexact=normalized).first()
+    if prod:
+        return prod
+    if normalized != raw_description:
+        return Product.objects.filter(canonical_name__iexact=raw_description).first()
+    return None
 
 
 def ingest_pdf_bytes(
@@ -184,6 +194,17 @@ def ingest_pdf_bytes(
                 brand = pl.brand
                 thickness = pl.thickness
                 size = pl.size
+                if product is None and not pl.is_truncated:
+                    product, _ = Product.objects.get_or_create(
+                        canonical_name=pl.raw_description,
+                        defaults={
+                            "category": pl.category,
+                            "brand": pl.brand,
+                            "thickness": pl.thickness,
+                            "size": pl.size,
+                            "unit": pl.unit,
+                        },
+                    )
                 if product is not None:
                     category = product.category
                     brand = product.brand

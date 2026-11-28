@@ -7,11 +7,11 @@
 {% block band_action %}
 <div class="flex flex-wrap gap-2">
   <a href="{% url 'reports_hub_page' %}" class="btn-outline text-sm bg-white">
-    Day &amp; Monthly Reports &rarr;
+    Daily, Weekly &amp; Monthly Reports &rarr;
   </a>
-  <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+  <a href="{% url 'export_pdf' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif pdf_q %}?pdf_q={{ pdf_q|urlencode }}{% endif %}"
      class="btn-outline text-sm bg-white">
-    Download Excel (.xlsx)
+    Download PDF (.pdf)
   </a>
 </div>
 {% endblock %}
@@ -22,21 +22,21 @@
   <div class="bg-white border border-cardborder rounded-[12px] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
     <div>
       <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-mint-100 text-forest mb-1.5">
-        Step 4 of 4 · PDF Profit Statement
+        Step 3 of 3 · PDF Profit Statement
       </span>
       <h2 class="text-lg font-bold text-heading">
         {% if selected_pdf %}Statement for {{ selected_pdf.original_filename }}{% else %}Consolidated Batch Profit Statement{% endif %}
       </h2>
       <p class="text-xs sm:text-sm text-muted mt-0.5">
-        Review final itemized profits, margin percentages, and tax summaries. Ready for Excel export.
+        Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · Review final itemized profits, margin percentages, and tax summaries. Ready for PDF download.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2 shrink-0">
-      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm">
-        &larr; Edit Costs (CP)
+      <a href="{% url 'review_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-outline text-xs sm:text-sm">
+        &larr; Review Bills
       </a>
-      <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-1.5 shadow">
-        Download Excel (.xlsx) &darr;
+      <a href="{% url 'export_pdf' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif pdf_q %}?pdf_q={{ pdf_q|urlencode }}{% endif %}" class="btn-primary text-xs sm:text-sm inline-flex items-center gap-1.5 shadow">
+        Download PDF (.pdf) &darr;
       </a>
     </div>
   </div>
@@ -67,24 +67,27 @@
   </div>
   {% endif %}
 
-  <!-- PDF Selector for Statement -->
+  <!-- PDF Search for Statement -->
   {% if batch_pdfs %}
   <div class="card-flat p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <form method="get" class="inline-flex flex-wrap items-center gap-2">
-      <label for="stmt_pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">Statement For:</label>
-      <select id="stmt_pdf_filter" name="pdf_id" onchange="this.form.submit()"
-              class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading">
-        <option value="">All PDFs in Current Batch</option>
+      <label for="stmt_pdf_filter" class="text-xs font-bold uppercase tracking-wider text-muted">Search PDF:</label>
+      <input id="stmt_pdf_filter" name="pdf_q" type="text" list="stmt-pdf-suggestions"
+             value="{{ pdf_q }}" placeholder="Type PDF name..."
+             class="min-h-[44px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-xs font-semibold text-heading w-60" />
+      <datalist id="stmt-pdf-suggestions">
         {% for p in batch_pdfs %}
-        <option value="{{ p.id }}" {% if selected_pdf and selected_pdf.id == p.id %}selected{% endif %}>
-          {{ p.original_filename }} ({{ p.bills.count }} bills)
-        </option>
+        <option value="{{ p.original_filename }}"></option>
         {% endfor %}
-      </select>
+      </datalist>
+      <button type="submit" class="btn-outline text-xs">Search</button>
+      {% if pdf_q or selected_pdf %}
+      <a href="{% url 'report_page' %}?pdf_id=" class="text-xs font-semibold text-muted hover:text-heading px-2">Show All</a>
+      {% endif %}
     </form>
-    <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+    <a href="{% url 'export_pdf' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif pdf_q %}?pdf_q={{ pdf_q|urlencode }}{% endif %}"
        class="btn-primary text-center text-sm">
-      DOWNLOAD EXCEL (.XLSX)
+      DOWNLOAD PDF (.PDF)
     </a>
   </div>
   {% endif %}
@@ -98,8 +101,6 @@
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <a href="{% url 'review_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="text-applink hover:underline">Review Bills</a>
-      <span class="text-muted">·</span>
-      <a href="{% url 'cost_entry_page' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}" class="text-applink hover:underline">Edit Cost Prices</a>
     </div>
   </div>
   {% endif %}
@@ -134,10 +135,16 @@
       {% if excluded_links %}
       <div class="mt-2 flex flex-wrap gap-1.5">
         {% for ex in excluded_links %}
+        {% if ex.url %}
         <a href="{{ ex.url }}"
            class="inline-flex items-center px-2.5 py-1 rounded-[4px] bg-white border border-loss text-loss hover:bg-red-50 text-xs font-bold">
           {{ ex.label }} &rarr;
         </a>
+        {% else %}
+        <span class="inline-flex items-center px-2.5 py-1 rounded-[4px] bg-white border border-loss text-loss text-xs font-bold">
+          {{ ex.label }}
+        </span>
+        {% endif %}
         {% endfor %}
       </div>
       {% endif %}
@@ -153,33 +160,33 @@
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b border-line text-xs uppercase text-muted">
-            <th class="py-2 text-left font-semibold">PDF File</th>
-            <th class="py-2 text-left font-semibold">Uploaded By</th>
-            <th class="py-2 text-left font-semibold">Customer</th>
-            <th class="py-2 text-right font-semibold">Bills</th>
-            <th class="py-2 text-right font-semibold">Items</th>
-            <th class="py-2 text-right font-semibold">Sales</th>
-            <th class="py-2 text-right font-semibold">Cost</th>
-            <th class="py-2 text-right font-semibold">Net Profit</th>
-            <th class="py-2 text-center font-semibold">Status</th>
+            <th class="py-2.5 px-3 text-left font-semibold whitespace-nowrap">PDF File</th>
+            <th class="py-2.5 px-3 text-left font-semibold whitespace-nowrap">Uploaded By</th>
+            <th class="py-2.5 px-3 text-left font-semibold whitespace-nowrap">Customer</th>
+            <th class="py-2.5 px-3 text-right font-semibold whitespace-nowrap">Bills</th>
+            <th class="py-2.5 px-3 text-right font-semibold whitespace-nowrap">Items</th>
+            <th class="py-2.5 px-3 text-right font-semibold whitespace-nowrap">Sales</th>
+            <th class="py-2.5 px-3 text-right font-semibold whitespace-nowrap">Cost</th>
+            <th class="py-2.5 px-3 text-right font-semibold whitespace-nowrap">Net Profit</th>
+            <th class="py-2.5 px-3 text-center font-semibold whitespace-nowrap">Status</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-line tabular-nums">
           {% for ps in pdf_summaries %}
           <tr>
-            <td class="py-2.5 font-semibold">
+            <td class="py-2.5 px-3 font-semibold min-w-[160px]">
               <a href="?pdf_id={{ ps.pdf.id }}" class="text-applink hover:underline">{{ ps.pdf.original_filename }}</a>
             </td>
-            <td class="py-2.5 text-xs text-muted">{{ ps.pdf.uploaded_by.username|default:"-" }}</td>
-            <td class="py-2.5 font-medium text-heading">{{ ps.customer }}</td>
-            <td class="py-2.5 text-right">{{ ps.bill_count }}</td>
-            <td class="py-2.5 text-right">{{ ps.item_count }}</td>
-            <td class="py-2.5 text-right">{{ ps.sales|inr }}</td>
-            <td class="py-2.5 text-right">{{ ps.cost|inr }}</td>
-            <td class="py-2.5 text-right font-bold {% if ps.profit < 0 %}text-loss{% else %}text-primary{% endif %}">
+            <td class="py-2.5 px-3 text-xs text-muted whitespace-nowrap">{{ ps.pdf.uploaded_by.username|default:"-" }}</td>
+            <td class="py-2.5 px-3 font-medium text-heading min-w-[180px]">{{ ps.customer }}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap">{{ ps.bill_count }}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap">{{ ps.item_count }}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap">{{ ps.sales|inr }}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap">{{ ps.cost|inr }}</td>
+            <td class="py-2.5 px-3 text-right font-bold whitespace-nowrap {% if ps.profit < 0 %}text-loss{% else %}text-primary{% endif %}">
               {{ ps.profit|inr }}
             </td>
-            <td class="py-2.5 text-center">
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">
               {% if ps.has_excluded %}
                 <span class="px-2 py-0.5 rounded bg-red-50 text-loss text-xs font-bold">Partial</span>
               {% else %}
@@ -311,22 +318,31 @@
 
   <!-- Per-Bill Report Cards -->
   <div class="space-y-4">
-    <h2 class="text-[24px] font-bold text-heading">Bill-wise Breakdown</h2>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <h2 class="text-[24px] font-bold text-heading">Bill-wise Breakdown</h2>
+      <span class="px-3 py-1 rounded-[6px] bg-mint-50 border border-mint-200 text-forest text-xs font-bold">
+        Upload Date: {{ batch.upload_date|date:"d-m-Y" }}
+      </span>
+    </div>
     {% for row in bill_rows %}
-    <article class="card-flat p-4 sm:p-6">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line mb-3">
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="text-[20px] font-bold text-heading">EST. No. {{ row.bill.bill_number }}</h3>
-            {% if not row.profit.is_excluded_from_totals %}
-              <span class="px-2.5 py-0.5 rounded-[4px] bg-mint-100 text-forest text-xs font-bold">FINAL</span>
-            {% else %}
-              <a href="{% if row.bill.status != 'Verified' or row.bill.is_duplicate_conflict %}{% url 'review_page' %}?mode=single&bill_id={{ row.bill.id }}{% else %}{% url 'cost_entry_page' %}#bill-card-{{ row.bill.id }}{% endif %}"
-                 class="px-2.5 py-0.5 rounded-[4px] bg-red-50 border border-loss text-loss hover:bg-red-100 text-xs font-bold inline-block">
-                EXCLUDED: {{ row.profit.exclusion_reason }} &rarr;
-              </a>
-            {% endif %}
-          </div>
+      <article class="card-flat p-4 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line mb-3">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-[20px] font-bold text-heading">EST. No. {{ row.bill.bill_number }}</h3>
+              {% if not row.profit.is_excluded_from_totals %}
+                <span class="px-2.5 py-0.5 rounded-[4px] bg-mint-100 text-forest text-xs font-bold">FINAL</span>
+              {% elif row.bill.status != 'Verified' or row.bill.is_duplicate_conflict %}
+                <a href="{% url 'review_page' %}?mode=single&bill_id={{ row.bill.id }}"
+                   class="px-2.5 py-0.5 rounded-[4px] bg-red-50 border border-loss text-loss hover:bg-red-100 text-xs font-bold inline-block">
+                  EXCLUDED: {{ row.profit.exclusion_reason }} &rarr;
+                </a>
+              {% else %}
+                <span class="px-2.5 py-0.5 rounded-[4px] bg-red-50 border border-loss text-loss text-xs font-bold inline-block">
+                  EXCLUDED: {{ row.profit.exclusion_reason }}
+                </span>
+              {% endif %}
+            </div>
           <p class="text-xs text-muted mt-1">
             Date: {% if row.bill.bill_date %}{{ row.bill.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %}
             {% if row.bill.customer_name %} · {{ row.bill.customer_name }}{% endif %}
@@ -404,17 +420,17 @@
       <p class="text-xs uppercase tracking-wider text-mint-200 font-bold">End-to-End Workflow Complete</p>
       <h3 class="text-lg font-bold">What would you like to do next?</h3>
       <p class="text-xs text-mint-100 mt-0.5">
-        Export your formatted report, explore the Day/Monthly Reports Hub, or upload another batch of bills.
+        Download your formatted PDF report, explore Daily/Weekly/Monthly Reports, or upload another batch of bills.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2 shrink-0">
-      <a href="{% url 'export_excel' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% endif %}"
+      <a href="{% url 'export_pdf' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif pdf_q %}?pdf_q={{ pdf_q|urlencode }}{% endif %}"
          class="px-4 py-2.5 rounded-[8px] bg-white text-forest hover:bg-mint-50 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow">
-        Download Excel (.xlsx) &darr;
+        Download PDF (.pdf) &darr;
       </a>
       <a href="{% url 'reports_hub_page' %}"
          class="px-4 py-2.5 rounded-[8px] bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5">
-        Day &amp; Monthly Reports &rarr;
+        Daily, Weekly &amp; Monthly Reports &rarr;
       </a>
       <a href="{% url 'upload_page' %}"
          class="px-4 py-2.5 rounded-[8px] bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5">
