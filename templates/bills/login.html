@@ -1,12 +1,18 @@
 {% extends "bills/base.html" %}
-{% block title %}Owner Sign In — {{ showroom_name }}{% endblock %}
-{% block band_eyebrow %}Owner Access Only{% endblock %}
-{% block band_title %}Owner Sign In{% endblock %}
+{% block title %}Sign In — {{ showroom_name }}{% endblock %}
+{% block band_eyebrow %}Account Sign In{% endblock %}
+{% block band_title %}Sign In{% endblock %}
 
 {% block content %}
 <div class="max-w-md mx-auto card-flat p-6 sm:p-8">
-  <h2 class="text-[20px] font-bold text-heading mb-2">Showroom Profit Tracker</h2>
-  <p class="text-sm text-muted mb-6">Cost prices and profit margins are restricted to the owner.</p>
+  <h2 class="text-[20px] font-bold text-heading mb-1">Showroom Profit Tracker</h2>
+  <p id="role-helper-text" class="text-sm text-muted mb-5">
+    {% if selected_role == 'employee' %}
+    Staff access: upload invoice PDFs and enter cost prices (profit margins are hidden).
+    {% else %}
+    Master Admin access: full control over bills, profit margins, reports, and settings.
+    {% endif %}
+  </p>
 
   {% if error %}
   <div class="mb-4 p-3 rounded-[8px] border border-loss bg-red-50 text-loss text-sm font-medium">
@@ -16,6 +22,28 @@
 
   <form method="post" class="space-y-4">
     {% csrf_token %}
+    <div>
+      <span class="block text-xs font-semibold uppercase tracking-wider text-muted mb-2">Sign in as</span>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="cursor-pointer">
+          <input type="radio" name="login_role" value="master_admin" class="sr-only peer"
+                 {% if selected_role != 'employee' %}checked{% endif %}
+                 onchange="updateRoleText('master_admin')" />
+          <span class="flex flex-col items-center justify-center min-h-[48px] px-3 py-2 rounded-[8px] border border-cardborder text-sm font-semibold text-body peer-checked:border-primary peer-checked:bg-mint-50 peer-checked:text-forest transition-colors">
+            Master Admin
+          </span>
+        </label>
+        <label class="cursor-pointer">
+          <input type="radio" name="login_role" value="employee" class="sr-only peer"
+                 {% if selected_role == 'employee' %}checked{% endif %}
+                 onchange="updateRoleText('employee')" />
+          <span class="flex flex-col items-center justify-center min-h-[48px] px-3 py-2 rounded-[8px] border border-cardborder text-sm font-semibold text-body peer-checked:border-primary peer-checked:bg-mint-50 peer-checked:text-forest transition-colors">
+            Employee
+          </span>
+        </label>
+      </div>
+    </div>
+
     <div>
       <label for="id_username" class="block text-sm font-semibold text-heading mb-1">Username</label>
       <input id="id_username" name="username" type="text" required autocomplete="username"
@@ -29,4 +57,16 @@
     <button type="submit" class="btn-primary w-full">LOGIN</button>
   </form>
 </div>
+
+<script>
+  function updateRoleText(role) {
+    var el = document.getElementById('role-helper-text');
+    if (!el) return;
+    if (role === 'employee') {
+      el.textContent = 'Staff access: upload invoice PDFs and enter cost prices (profit margins are hidden).';
+    } else {
+      el.textContent = 'Master Admin access: full control over bills, profit margins, reports, and settings.';
+    }
+  }
+</script>
 {% endblock %}

@@ -16,6 +16,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
@@ -73,22 +74,41 @@ def login_view(request: HttpRequest) -> HttpResponse:
     if request.user.is_authenticated:
         return redirect("upload_page")
 
+    selected_role = request.POST.get("login_role") or request.GET.get("role") or "master_admin"
+    if selected_role not in ("master_admin", "employee"):
+        selected_role = "master_admin"
+
     error = ""
     if request.method == "POST":
         username = request.POST.get("username", "").strip()
         password = request.POST.get("password", "")
+        posted_role = request.POST.get("login_role", "").strip()
         user = authenticate(request, username=username, password=password)
         if user is not None:
-            login(request, user)
-            return redirect(request.GET.get("next") or "upload_page")
-        error = "Invalid username or password. Please try again."
+            user_is_master = is_master_admin(user)
+            if posted_role == "employee" and user_is_master:
+                error = "This is a Master Admin account. Please select 'Master Admin' above to sign in."
+            elif posted_role == "master_admin" and not user_is_master:
+                error = "This is an Employee account. Please select 'Employee' above to sign in."
+            else:
+                login(request, user)
+                return redirect(request.GET.get("next") or "upload_page")
+        else:
+            error = "Invalid username or password. Please try again."
 
-    return render(request, "bills/login.html", {"error": error})
+    return render(
+        request,
+        "bills/login.html",
+        {"error": error, "selected_role": selected_role},
+    )
 
 
 @require_POST
 def logout_view(request: HttpRequest) -> HttpResponse:
     logout(request)
+    next_role = request.POST.get("role", "").strip()
+    if next_role in ("master_admin", "employee"):
+        return redirect(f"{reverse('login')}?role={next_role}")
     return redirect("login")
 
 

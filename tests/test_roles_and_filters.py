@@ -123,3 +123,49 @@ def test_employee_vs_master_admin_access_and_filters(client, tmp_path, settings)
     assert b394.sgst_amount == Decimal("490.21")
     assert b394.status == "Verified"
     assert not any("Grand Total mismatch" in r for r in b394.review_reasons)
+
+
+@pytest.mark.django_db
+def test_login_role_selector_and_logout_switch(client):
+    master_grp, emp_grp = ensure_roles_exist()
+    ShowroomSetting.objects.create(showroom_name="Test Plywood", tax_basis="without_gst")
+
+    master = User.objects.create_user(username="owner2", password="ownerpass123", is_superuser=True)
+    master.groups.add(master_grp)
+
+    emp = User.objects.create_user(username="staff2", password="staffpass123")
+    emp.groups.add(emp_grp)
+
+    # Login page shows both Master Admin and Employee options
+    resp = client.get("/login/")
+    assert resp.status_code == 200
+    assert b"Master Admin" in resp.content
+    assert b"Employee" in resp.content
+
+    # Employee cannot sign in under Master Admin option
+    mismatch_emp = client.post(
+        "/login/",
+        {"login_role": "master_admin", "username": "staff2", "password": "staffpass123"},
+    )
+    assert mismatch_emp.status_code == 200
+    assert b"Employee account" in mismatch_emp.content
+
+    # Master Admin cannot sign in under Employee option
+    mismatch_master = client.post(
+        "/login/",
+        {"login_role": "employee", "username": "owner2", "password": "ownerpass123"},
+    )
+    assert mismatch_master.status_code == 200
+    assert b"Master Admin account" in mismatch_master.content
+
+    # Employee signs in with Employee option selected
+    ok_emp = client.post(
+        "/login/",
+        {"login_role": "employee", "username": "staff2", "password": "staffpass123"},
+    )
+    assert ok_emp.status_code == 302
+
+    # Logout with role=employee redirects to /login/?role=employee
+    out = client.post("/logout/", {"role": "employee"})
+    assert out.status_code == 302
+    assert out.url == "/login/?role=employee"

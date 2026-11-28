@@ -110,6 +110,16 @@
     </li>
     {% endfor %}
   </ul>
+  <div class="pt-3 border-t border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <p class="text-xs text-muted">Want to test or switch to an employee account?</p>
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <input type="hidden" name="role" value="employee" />
+      <button type="submit" class="btn-outline text-xs w-full sm:w-auto">
+        Logout &amp; Sign In as Employee
+      </button>
+    </form>
+  </div>
   {% else %}
   <p class="text-xs text-muted">No employee accounts created yet.</p>
   {% endif %}
