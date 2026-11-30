@@ -1,9 +1,11 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}{{ showroom_name }} — Profit Tracker{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% static 'bills/logo.png' %}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -100,8 +102,8 @@
   <!-- White Top Nav Bar -->
   <header class="bg-white border-b border-line sticky top-0 z-30">
     <div class="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-      <a href="{% url 'upload_page' %}" class="text-heading font-bold text-lg sm:text-xl tracking-tight truncate shrink-0">
-        {{ showroom_name }}
+      <a href="{% url 'upload_page' %}" class="flex items-center shrink-0">
+        <img src="{% static 'bills/logo.png' %}" alt="{{ showroom_name }}" class="h-10 w-auto object-contain" />
       </a>
       {% if user.is_authenticated %}
       <div class="flex items-center gap-3 sm:gap-5">
@@ -131,11 +133,6 @@
              class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
             Products
           </a>
-          {% if is_master_admin %}
-          <a href="{% url 'setup' %}" class="hidden sm:inline-flex px-2.5 py-2 min-h-[40px] items-center text-muted hover:text-heading text-xs whitespace-nowrap">
-            Settings
-          </a>
-          {% endif %}
         </nav>
 
         <div class="flex items-center gap-2 pl-3 border-l border-line shrink-0">

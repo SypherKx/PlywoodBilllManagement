@@ -40,6 +40,7 @@ from bills.models import (
 from bills.roles import (
     ROLE_EMPLOYEE,
     employee_required,
+    ensure_default_users,
     ensure_roles_exist,
     is_master_admin,
     master_admin_required,
@@ -87,8 +88,7 @@ def _resolve_active_batch(request: HttpRequest) -> UploadBatch:
 @sensitive_post_parameters("password")
 @never_cache
 def login_view(request: HttpRequest) -> HttpResponse:
-    if not User.objects.exists():
-        return redirect("setup")
+    ensure_default_users()
     if request.user.is_authenticated:
         return redirect("upload_page")
 
@@ -137,54 +137,6 @@ def logout_view(request: HttpRequest) -> HttpResponse:
     return redirect("login")
 
 
-@sensitive_post_parameters("password")
-@never_cache
-def setup_view(request: HttpRequest) -> HttpResponse:
-    has_users = User.objects.exists()
-    if has_users and not request.user.is_authenticated:
-        return redirect("login")
-    if has_users and not is_master_admin(request.user):
-        return HttpResponse(
-            "Access Denied: Only the Master Admin can change showroom settings.",
-            status=403,
-            content_type="text/plain; charset=utf-8",
-        )
-
-    ensure_roles_exist()
-    setting = ShowroomSetting.objects.first() or ShowroomSetting()
-    error = ""
-
-    if request.method == "POST":
-        showroom_name = request.POST.get("showroom_name", "Plywood Center").strip() or "Plywood Center"
-        tax_basis = request.POST.get("tax_basis", "unset")
-        if tax_basis not in ("with_gst", "without_gst"):
-            error = "Please select a GST tax basis (With GST or Without GST)."
-        else:
-            if not has_users:
-                username = request.POST.get("username", "").strip()
-                password = request.POST.get("password", "")
-                if not username or len(password) < 8:
-                    error = "Please enter a username and a password of at least 8 characters."
-                else:
-                    user = User.objects.create_user(username=username, password=password, is_superuser=True)
-                    master_grp, _ = ensure_roles_exist()
-                    user.groups.add(master_grp)
-                    login(request, user)
-            if not error:
-                setting.showroom_name = showroom_name
-                setting.tax_basis = tax_basis
-                setting.save()
-                messages.success(request, "Settings saved successfully.")
-                return redirect("upload_page")
-
-    employees = User.objects.filter(groups__name=ROLE_EMPLOYEE).order_by("username") if has_users else []
-    return render(
-        request,
-        "bills/setup.html",
-        {"has_users": has_users, "setting": setting, "error": error, "employees": employees},
-    )
-
-
 @master_admin_required
 @require_POST
 @sensitive_post_parameters("emp_password")
@@ -193,20 +145,20 @@ def create_employee_view(request: HttpRequest) -> HttpResponse:
     password = request.POST.get("emp_password", "")
     if not username or len(password) < 8:
         messages.error(request, "Employee username and a password of at least 8 characters are required.")
-        return redirect("setup")
+        return redirect("upload_page")
     try:
         validate_password(password)
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))
-        return redirect("setup")
+        return redirect("upload_page")
     if User.objects.filter(username=username).exists():
         messages.error(request, f"Username '{username}' already exists.")
-        return redirect("setup")
+        return redirect("upload_page")
     _, emp_grp = ensure_roles_exist()
     emp = User.objects.create_user(username=username, password=password)
     emp.groups.add(emp_grp)
     messages.success(request, f"Employee account '{username}' created.")
-    return redirect("setup")
+    return redirect("upload_page")
 
 
 @master_admin_required
@@ -217,21 +169,11 @@ def toggle_employee_view(request: HttpRequest, user_id: int) -> HttpResponse:
     emp.save(update_fields=["is_active"])
     state = "activated" if emp.is_active else "disabled"
     messages.success(request, f"Employee '{emp.username}' {state}.")
-    return redirect("setup")
+    return redirect("upload_page")
 
 
 @login_required
 def upload_page(request: HttpRequest) -> HttpResponse:
-    setting = ShowroomSetting.objects.first()
-    if not setting or setting.tax_basis == "unset":
-        if is_master_admin(request.user):
-            return redirect("setup")
-        return HttpResponse(
-            "Showroom setup is pending. Please ask the Master Admin to complete initial setup.",
-            status=503,
-            content_type="text/plain; charset=utf-8",
-        )
-
     batch = _resolve_active_batch(request)
     pdfs = list(batch.pdfs.select_related("uploaded_by").order_by("-id"))
     admin_stats = None

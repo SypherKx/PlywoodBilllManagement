@@ -1,11 +1,12 @@
 from decimal import Decimal
 from io import BytesIO
 
+from django.conf import settings
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from bills.models import Bill
 from bills.services.indian_numbers import format_indian_currency, quantize_money
@@ -202,14 +203,24 @@ def generate_pdf_report(
         else Decimal("0.00")
     )
 
-    elements = [
-        Paragraph(f"{showroom_name} — Sales &amp; Profit Report", title_style),
-        Paragraph(
-            f"<b>Report:</b> {title_label} &nbsp;|&nbsp; <b>Finalized Bills:</b> {included_count} "
-            f"&nbsp;|&nbsp; <b>Pending/Excluded:</b> {excluded_count}",
-            sub_style,
-        ),
-    ]
+    elements = []
+    logo_path = settings.BASE_DIR / "static" / "bills" / "logo.png"
+    if logo_path.exists():
+        logo_img = Image(str(logo_path), width=42 * mm, height=16 * mm, kind="proportional")
+        logo_img.hAlign = "LEFT"
+        elements.append(logo_img)
+        elements.append(Spacer(1, 3 * mm))
+
+    elements.extend(
+        [
+            Paragraph("Sales &amp; Profit Report", title_style),
+            Paragraph(
+                f"<b>Report:</b> {title_label} &nbsp;|&nbsp; <b>Finalized Bills:</b> {included_count} "
+                f"&nbsp;|&nbsp; <b>Pending/Excluded:</b> {excluded_count}",
+                sub_style,
+            ),
+        ]
+    )
 
     if person_info:
         elements.append(

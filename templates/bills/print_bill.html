@@ -1,3 +1,4 @@
+{% load static %}
 {% load indian_format %}
 <!DOCTYPE html>
 <html lang="en">
@@ -29,7 +30,10 @@
 
   <div class="banner">Owner only - contains cost price</div>
 
-  <h1 style="margin:0 0 4px 0;font-size:22px;">{{ showroom_name }} — Bill Profit Sheet</h1>
+  <div style="display:flex;align-items:center;gap:14px;margin:0 0 8px 0;">
+    <img src="{% static 'bills/logo.png' %}" alt="{{ showroom_name }}" style="height:40px;width:auto;" />
+    <h1 style="margin:0;font-size:20px;">Bill Profit Sheet</h1>
+  </div>
   <p style="margin:0 0 12px 0;font-size:13px;">
     <strong>EST. No.:</strong> {{ bill.bill_number }} &nbsp;|&nbsp;
     <strong>Date:</strong> {% if bill.bill_date %}{{ bill.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %} &nbsp;|&nbsp;

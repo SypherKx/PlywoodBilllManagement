@@ -16,7 +16,11 @@ _EST_NO_RE = re.compile(r"EST\.?\s*No\.?\s*[:\-]?\s*([A-Za-z0-9/\-]+)", re.IGNOR
 _DATED_RE = re.compile(r"Dated\s*[:\-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})", re.IGNORECASE)
 _MOBILE_RE = re.compile(r"(?:Mob(?:ile)?|Ph(?:one)?|Tel)?\s*[:\-]?\s*(\b[6-9]\d{9}\b)", re.IGNORECASE)
 _FREIGHT_RE = re.compile(
-    r"Add\s*:\s*Freight\s*(?:&|and)?\s*Forwarding\s*Charges[^\d\n\r\-+]*([+-]?[\d,]+\.\d{2}|[+-]?[\d,]+)",
+    r"^[^\n\r]*\b(?:Freight(?:\s*(?:&|and)\s*Forwarding)?|Transportation|Transport|Cartage)(?:\s*Charges?)?\b[^\n\r]*?\s([+-]?[\d,]+\.\d{2}|[+-]?[\d,]+)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_TRANSPORT_LINE_RE = re.compile(
+    r"^(?:transportation|transport|freight(?:\s*(?:&|and)\s*forwarding)?|cartage)(?:\s+charges?)?(?:\s*[\(\[@\-:].*)?$",
     re.IGNORECASE,
 )
 _CGST_RE = re.compile(
@@ -143,6 +147,8 @@ def _classify_page(text: str) -> str:
         "GRAND TOTAL" in upper
         or "ROUNDED OFF" in upper
         or "FREIGHT & FORWARDING" in upper
+        or "TRANSPORTATION" in upper
+        or "TRANSPORT CHARGE" in upper
         or any(_ITEM_LINE_RE.match(ln) for ln in stripped.splitlines())
     ):
         return "continuation"
@@ -233,6 +239,10 @@ def _extract_lines_and_footer(text: str, bill: ParsedBill) -> None:
             for k in (
                 "ADD : FREIGHT",
                 "ADD: FREIGHT",
+                "ADD : TRANSPORTATION",
+                "ADD: TRANSPORTATION",
+                "ADD : TRANSPORT",
+                "ADD: TRANSPORT",
                 "CGST",
                 "SGST",
                 "ROUNDED OFF",
@@ -253,6 +263,10 @@ def _extract_lines_and_footer(text: str, bill: ParsedBill) -> None:
             price = parse_indian_decimal(m.group(5)) or Decimal("0.00")
             disc = parse_indian_decimal(m.group(6)) or Decimal("0.00")
             amt = parse_indian_decimal(m.group(7)) or Decimal("0.00")
+            if _TRANSPORT_LINE_RE.match(desc):
+                bill.freight_charged = quantize_money(bill.freight_charged + quantize_money(amt))
+                last_line = None
+                continue
             tags = auto_tag_description(desc)
             parsed_line = ParsedLine(
                 serial_no=serial,
@@ -282,11 +296,13 @@ def _extract_lines_and_footer(text: str, bill: ParsedBill) -> None:
             else:
                 bill.parse_warnings.append(f"Unparsed item row on page {bill.source_pages[-1]}: {s}")
 
-    f_m = _FREIGHT_RE.search(text)
-    if f_m:
+    non_item_text = "\n".join(
+        ln for ln in raw_lines if not _ITEM_LINE_RE.match(ln.strip())
+    )
+    for f_m in _FREIGHT_RE.finditer(non_item_text):
         val = parse_indian_decimal(f_m.group(1))
         if val is not None:
-            bill.freight_charged = quantize_money(val)
+            bill.freight_charged = quantize_money(bill.freight_charged + quantize_money(val))
 
     cgst_m = _CGST_RE.search(text)
     if cgst_m:

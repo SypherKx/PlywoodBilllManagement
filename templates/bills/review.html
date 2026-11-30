@@ -267,9 +267,8 @@
     </div>
     {% endif %}
 
-    <!-- Side-by-side: Editable Bill Form (Left) + Source PDF Page (Right on desktop, Below on mobile) -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <form method="post" action="{% url 'save_bill_review' bill.id %}" class="lg:col-span-7 space-y-4">
+    <!-- Editable Bill Form -->
+    <form method="post" action="{% url 'save_bill_review' bill.id %}" class="space-y-4">
         {% csrf_token %}
         <input type="hidden" name="review_mode" value="{{ mode }}" />
         <input type="hidden" name="review_filter" value="{{ filter_mode }}" />
@@ -407,23 +406,6 @@
           <button type="submit" class="btn-outline text-sm">Save Changes</button>
         </div>
       </form>
-
-      <!-- Source PDF Page Preview -->
-      <div class="lg:col-span-5 space-y-3">
-        <p class="text-xs font-bold uppercase tracking-wider text-muted">Source PDF Page</p>
-        {% for pnum in bill.source_pages %}
-        <div class="border border-cardborder rounded-[8px] overflow-hidden bg-tint">
-          <div class="px-3 py-1.5 bg-white border-b border-line text-xs font-semibold text-muted">
-            Page {{ pnum }}
-          </div>
-          <img src="{% url 'render_pdf_page_png' bill.id pnum %}"
-               alt="Bill {{ bill.bill_number }} source page {{ pnum }}"
-               loading="lazy"
-               class="w-full h-auto block" />
-        </div>
-        {% endfor %}
-      </div>
-    </div>
   </article>
   {% endwith %}
   {% endfor %}

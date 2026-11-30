@@ -144,7 +144,7 @@ def validate_bill(
                 ln.review_reason = ""
                 ln.save(update_fields=["needs_review", "review_reason"])
     else:
-        status = "Verified" if not unique_reasons else "Needs Review"
+        status = "Needs Review"
 
     bill.status = status
     bill.review_reasons = unique_reasons

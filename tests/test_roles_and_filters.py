@@ -61,7 +61,7 @@ def test_employee_vs_master_admin_access_and_filters(client, tmp_path, settings)
     assert emp_prod_resp.status_code == 200
     assert b"GREENPLY-HDHMR-PLAIN-3MM" in emp_prod_resp.content
 
-    for protected_url in ["/review/", "/report/", "/reports/", "/report/export.pdf", "/reports/export.pdf", "/history/", "/backup/download/", "/setup/"]:
+    for protected_url in ["/review/", "/report/", "/reports/", "/report/export.pdf", "/reports/export.pdf", "/history/", "/backup/download/"]:
         r = client.get(protected_url)
         assert r.status_code == 403, f"Expected 403 for {protected_url}, got {r.status_code}"
 

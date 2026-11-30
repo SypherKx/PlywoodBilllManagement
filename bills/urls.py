@@ -4,7 +4,6 @@ from bills import views
 urlpatterns = [
     path("login/", views.login_view, name="login"),
     path("logout/", views.logout_view, name="logout"),
-    path("setup/", views.setup_view, name="setup"),
     path("employees/create/", views.create_employee_view, name="create_employee"),
     path("employees/<int:user_id>/toggle/", views.toggle_employee_view, name="toggle_employee"),
 
