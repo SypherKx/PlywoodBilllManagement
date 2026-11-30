@@ -51,7 +51,7 @@ class UploadedPdf(models.Model):
     )
     original_filename = models.CharField(max_length=255)
     file_hash = models.CharField(max_length=64, db_index=True)
-    storage_path = models.CharField(max_length=512)
+    storage_path = models.CharField(max_length=512, blank=True, default="")
     file_size_bytes = models.PositiveIntegerField()
     page_count = models.PositiveIntegerField(default=0)
     status = models.CharField(max_length=32, choices=STATUS_CHOICES, default="queued", db_index=True)
@@ -90,6 +90,8 @@ class Product(models.Model):
     size = models.CharField(max_length=64, default="Unknown")
     unit = models.CharField(max_length=32, blank=True, default="")
     last_cost_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    stock_quantity = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0.0000"))
+    total_qty_billed = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0.0000"))
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -106,6 +108,20 @@ class ProductAlias(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class Customer(models.Model):
+    name = models.CharField(max_length=255)
+    normalized_name = models.CharField(max_length=255, unique=True)
+    address = models.TextField(blank=True, default="")
+    mobile = models.CharField(max_length=32, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class Bill(models.Model):
     STATUS_CHOICES = [
         ("Verified", "Verified"),
@@ -114,6 +130,7 @@ class Bill(models.Model):
 
     batch = models.ForeignKey(UploadBatch, on_delete=models.CASCADE, related_name="bills")
     uploaded_pdf = models.ForeignKey(UploadedPdf, on_delete=models.CASCADE, related_name="bills")
+    customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="bills")
 
     bill_number = models.CharField(max_length=64, db_index=True)
     financial_year = models.CharField(max_length=16, db_index=True)
@@ -200,3 +217,30 @@ class BillLine(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["bill", "serial_no"], name="uq_bill_line_serial")
         ]
+
+
+class GeneratedReport(models.Model):
+    report_type = models.CharField(max_length=64, db_index=True)
+    title = models.CharField(max_length=255)
+    period_label = models.CharField(max_length=128, blank=True, default="")
+    bill_count = models.PositiveIntegerField(default=0)
+    total_revenue = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    total_cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    net_profit = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    margin_pct = models.DecimalField(max_digits=7, decimal_places=2, default=Decimal("0.00"))
+    summary_text = models.TextField(blank=True, default="")
+    report_data = models.JSONField(default=dict)
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="generated_reports",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.report_type})"

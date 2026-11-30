@@ -134,11 +134,16 @@ if not DEBUG:
 
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 7  # 7 days
 
-# Private persistent storage for PDFs (local cache + optional Supabase Storage)
+# When false (text-only mode), uploaded PDFs are parsed in a temporary file and deleted immediately;
+# only extracted text/structured data is stored in PostgreSQL (no PDFs on disk or in Supabase).
+STORE_UPLOADED_PDFS = os.environ.get("STORE_UPLOADED_PDFS", "false").lower() == "true"
+
+# Private persistent storage for PDFs (used only when STORE_UPLOADED_PDFS=true)
 PRIVATE_STORAGE_ROOT = Path(
     os.environ.get("PRIVATE_STORAGE_ROOT", str(BASE_DIR / "private_storage"))
 )
-PRIVATE_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+if STORE_UPLOADED_PDFS:
+    PRIVATE_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
 SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()

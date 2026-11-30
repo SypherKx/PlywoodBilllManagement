@@ -29,6 +29,8 @@ from django.views.decorators.http import require_GET, require_POST
 from bills.models import (
     Bill,
     BillLine,
+    Customer,
+    GeneratedReport,
     Product,
     ProductAlias,
     ShowroomSetting,
@@ -386,7 +388,7 @@ def delete_uploaded_pdf(request: HttpRequest, pdf_id: int) -> HttpResponse:
                 remaining[0].save(update_fields=["is_duplicate_conflict"])
                 validate_bill(remaining[0], list(remaining[0].uploaded_pdf.ledger_entries.all()))
 
-    if not UploadedPdf.objects.filter(file_hash=file_hash).exists():
+    if storage_path and not UploadedPdf.objects.filter(file_hash=file_hash).exists():
         delete_pdf_file(storage_path)
 
     messages.success(request, f"Removed '{filename}' and its extracted bills from this batch.")
@@ -560,6 +562,12 @@ def review_page(request: HttpRequest) -> HttpResponse:
 @require_GET
 def render_pdf_page_png(request: HttpRequest, bill_id: int, page_num: int) -> HttpResponse:
     bill = get_object_or_404(Bill, id=bill_id)
+    if not getattr(settings, "STORE_UPLOADED_PDFS", False) or not bill.uploaded_pdf.storage_path:
+        return HttpResponse(
+            "PDF file preview is disabled (text-only storage mode).",
+            status=404,
+            content_type="text/plain; charset=utf-8",
+        )
     pdf_path = ensure_local_pdf(bill.uploaded_pdf.storage_path)
     if pdf_path is None or not pdf_path.exists():
         return HttpResponse(status=404)
@@ -1246,6 +1254,30 @@ def _build_reports_hub_context(request: HttpRequest) -> dict:
     return summary
 
 
+def _record_generated_report(request: HttpRequest, report_type: str, ctx: dict) -> None:
+    """Persist a text/JSON summary of a generated report in PostgreSQL (no files written to disk)."""
+    summary = ctx.get("summary") or {}
+    GeneratedReport.objects.create(
+        report_type=report_type,
+        title=ctx.get("title_label") or report_type,
+        period_label=str(ctx.get("period") or ""),
+        bill_count=len(ctx.get("bills") or []),
+        total_revenue=summary.get("total_sp") or Decimal("0.00"),
+        total_cost=summary.get("total_cp") or Decimal("0.00"),
+        net_profit=summary.get("net_profit") or Decimal("0.00"),
+        margin_pct=summary.get("margin_pct") or Decimal("0.00"),
+        summary_text=f"{ctx.get('title_label', report_type)} | Bills: {len(ctx.get('bills') or [])} | Net Profit: {summary.get('net_profit', '0.00')}",
+        report_data={
+            "bill_numbers": [b.bill_number for b in (ctx.get("bills") or [])],
+            "total_sp": str(summary.get("total_sp", "0.00")),
+            "total_cp": str(summary.get("total_cp", "0.00")),
+            "net_profit": str(summary.get("net_profit", "0.00")),
+            "margin_pct": str(summary.get("margin_pct", "0.00")),
+        },
+        generated_by=request.user if request.user.is_authenticated else None,
+    )
+
+
 @master_admin_required
 def reports_hub_page(request: HttpRequest) -> HttpResponse:
     ctx = _build_reports_hub_context(request)
@@ -1257,6 +1289,7 @@ def reports_hub_page(request: HttpRequest) -> HttpResponse:
 @master_admin_required
 def reports_hub_export_pdf(request: HttpRequest) -> HttpResponse:
     ctx = _build_reports_hub_context(request)
+    _record_generated_report(request, f"reports_hub_{ctx.get('period', 'day')}", ctx)
     setting = ShowroomSetting.objects.first()
     showroom_name = setting.showroom_name if setting else "Plywood Center"
     pdf_bytes = generate_pdf_report(
@@ -1283,6 +1316,7 @@ def report_page(request: HttpRequest) -> HttpResponse:
 @master_admin_required
 def export_pdf(request: HttpRequest) -> HttpResponse:
     ctx = _build_report_context(request)
+    _record_generated_report(request, "batch_profit_pdf", ctx)
     setting = ShowroomSetting.objects.first()
     showroom_name = setting.showroom_name if setting else "Plywood Center"
     pdf_bytes = generate_pdf_report(

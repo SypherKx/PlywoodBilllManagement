@@ -1,6 +1,8 @@
 import logging
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Tuple
+from typing import Iterator, Tuple
 
 import pdfplumber
 import pypdfium2 as pdfium
@@ -10,6 +12,7 @@ from django.db import transaction
 from bills.models import (
     Bill,
     BillLine,
+    Customer,
     LedgerEntry,
     Product,
     ProductAlias,
@@ -50,6 +53,24 @@ def _resolve_product_for_line(raw_description: str, is_truncated: bool) -> Produ
     return None
 
 
+@contextmanager
+def _pdf_source_path(file_bytes: bytes, file_hash: str) -> Iterator[Tuple[Path, str]]:
+    """
+    Yield (local_path_for_parsing, storage_path_for_db).
+    When STORE_UPLOADED_PDFS is False, writes only to a temporary directory that
+    is deleted immediately after parsing so no PDF is stored on disk or in Supabase.
+    """
+    if getattr(settings, "STORE_UPLOADED_PDFS", False):
+        rel_path = f"{file_hash[:2]}/{file_hash}.pdf"
+        dest_path = save_pdf_bytes(rel_path, file_bytes)
+        yield dest_path, rel_path
+    else:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            temp_path = Path(tmp_dir) / f"{file_hash}.pdf"
+            temp_path.write_bytes(file_bytes)
+            yield temp_path, ""
+
+
 def ingest_pdf_bytes(
     batch: UploadBatch,
     filename: str,
@@ -57,7 +78,7 @@ def ingest_pdf_bytes(
     uploaded_by=None,
 ) -> Tuple[UploadedPdf, dict]:
     """
-    Validate, store, parse, and persist one PDF file.
+    Validate, parse, and persist extracted text/data for one PDF file.
     Returns (UploadedPdf, summary_dict).
     """
     if not filename.lower().endswith(".pdf"):
@@ -74,13 +95,6 @@ def ingest_pdf_bytes(
 
     file_hash = compute_file_sha256(file_bytes)
 
-    # Save to persistent storage (local cache + Supabase Storage if configured)
-    rel_path = f"{file_hash[:2]}/{file_hash}.pdf"
-    try:
-        dest_path = save_pdf_bytes(rel_path, file_bytes)
-    except RuntimeError as exc:
-        raise PdfUploadError(str(exc)) from exc
-
     # Check if exact same PDF file was already processed in THIS batch
     existing_pdf_in_same_batch = batch.pdfs.filter(file_hash=file_hash, status="completed").first()
     if existing_pdf_in_same_batch:
@@ -89,7 +103,7 @@ def ingest_pdf_bytes(
             uploaded_by=uploaded_by,
             original_filename=filename,
             file_hash=file_hash,
-            storage_path=rel_path,
+            storage_path=existing_pdf_in_same_batch.storage_path,
             file_size_bytes=len(file_bytes),
             page_count=existing_pdf_in_same_batch.page_count,
             status="duplicate",
@@ -103,46 +117,50 @@ def ingest_pdf_bytes(
             "existing_pdf_id": existing_pdf_in_same_batch.id,
         }
 
-    # Check password protection & page count
     try:
-        doc = pdfium.PdfDocument(str(dest_path))
-        page_count = len(doc)
-        doc.close()
-    except pdfium.PdfiumError as exc:
-        msg = str(exc).lower()
-        if "password" in msg:
-            raise PdfUploadError("This PDF is password-protected. Please upload an unlocked PDF.")
-        raise PdfUploadError("This PDF file appears to be corrupted or unreadable.")
-    except Exception:
-        raise PdfUploadError("This PDF file appears to be corrupted or unreadable.")
+        with _pdf_source_path(file_bytes, file_hash) as (dest_path, rel_path):
+            # Check password protection & page count
+            try:
+                doc = pdfium.PdfDocument(str(dest_path))
+                page_count = len(doc)
+                doc.close()
+            except pdfium.PdfiumError as exc:
+                msg = str(exc).lower()
+                if "password" in msg:
+                    raise PdfUploadError("This PDF is password-protected. Please upload an unlocked PDF.")
+                raise PdfUploadError("This PDF file appears to be corrupted or unreadable.")
+            except Exception:
+                raise PdfUploadError("This PDF file appears to be corrupted or unreadable.")
 
-    if page_count > settings.MAX_PDF_PAGES:
-        raise PdfUploadError(f"PDF has {page_count} pages (limit is {settings.MAX_PDF_PAGES} pages).")
+            if page_count > settings.MAX_PDF_PAGES:
+                raise PdfUploadError(f"PDF has {page_count} pages (limit is {settings.MAX_PDF_PAGES} pages).")
 
-    pdf_record = UploadedPdf.objects.create(
-        batch=batch,
-        uploaded_by=uploaded_by,
-        original_filename=filename,
-        file_hash=file_hash,
-        storage_path=rel_path,
-        file_size_bytes=len(file_bytes),
-        page_count=page_count,
-        status="processing",
-    )
+            pdf_record = UploadedPdf.objects.create(
+                batch=batch,
+                uploaded_by=uploaded_by,
+                original_filename=filename,
+                file_hash=file_hash,
+                storage_path=rel_path,
+                file_size_bytes=len(file_bytes),
+                page_count=page_count,
+                status="processing",
+            )
 
-    try:
-        parsed = parse_pdf_file(dest_path)
-    except pdfplumber.pdfminer.pdfparser.PDFSyntaxError:
-        pdf_record.status = "failed"
-        pdf_record.error_message = "PDF syntax is corrupted."
-        pdf_record.save(update_fields=["status", "error_message"])
-        raise PdfUploadError(pdf_record.error_message)
-    except Exception:
-        logger.exception("Failed to parse PDF job=%s", pdf_record.id)
-        pdf_record.status = "failed"
-        pdf_record.error_message = "Could not read this PDF. Please check the file."
-        pdf_record.save(update_fields=["status", "error_message"])
-        raise PdfUploadError(pdf_record.error_message)
+            try:
+                parsed = parse_pdf_file(dest_path)
+            except pdfplumber.pdfminer.pdfparser.PDFSyntaxError:
+                pdf_record.status = "failed"
+                pdf_record.error_message = "PDF syntax is corrupted."
+                pdf_record.save(update_fields=["status", "error_message"])
+                raise PdfUploadError(pdf_record.error_message)
+            except Exception:
+                logger.exception("Failed to parse PDF job=%s", pdf_record.id)
+                pdf_record.status = "failed"
+                pdf_record.error_message = "Could not read this PDF. Please check the file."
+                pdf_record.save(update_fields=["status", "error_message"])
+                raise PdfUploadError(pdf_record.error_message)
+    except RuntimeError as exc:
+        raise PdfUploadError(str(exc)) from exc
 
     bills_created = 0
     skipped_duplicates = 0
@@ -162,9 +180,32 @@ def ingest_pdf_bytes(
         ]
 
         for pb in parsed.bills:
+            customer_obj = None
+            cust_name = " ".join((pb.customer_name or "").split())
+            if cust_name:
+                customer_obj, created_cust = Customer.objects.get_or_create(
+                    normalized_name=cust_name.lower(),
+                    defaults={
+                        "name": cust_name,
+                        "address": pb.customer_address or "",
+                        "mobile": pb.customer_mobile or "",
+                    },
+                )
+                if not created_cust:
+                    updated_fields = []
+                    if pb.customer_address and not customer_obj.address:
+                        customer_obj.address = pb.customer_address
+                        updated_fields.append("address")
+                    if pb.customer_mobile and not customer_obj.mobile:
+                        customer_obj.mobile = pb.customer_mobile
+                        updated_fields.append("mobile")
+                    if updated_fields:
+                        customer_obj.save(update_fields=updated_fields)
+
             bill = Bill(
                 batch=batch,
                 uploaded_pdf=pdf_record,
+                customer=customer_obj,
                 bill_number=pb.bill_number,
                 financial_year=pb.financial_year,
                 bill_date=pb.bill_date,
@@ -210,6 +251,8 @@ def ingest_pdf_bytes(
                     brand = product.brand
                     thickness = product.thickness
                     size = product.size
+                    product.total_qty_billed = (product.total_qty_billed or 0) + pl.quantity
+                    product.save(update_fields=["total_qty_billed"])
                     if product.last_cost_price is not None:
                         prefilled_cp = product.last_cost_price
                         is_prefilled = True
