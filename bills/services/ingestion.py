@@ -81,8 +81,12 @@ def ingest_pdf_bytes(
     Validate, parse, and persist extracted text/data for one PDF file.
     Returns (UploadedPdf, summary_dict).
     """
-    if not filename.lower().endswith(".pdf"):
+    if not filename or not filename.lower().endswith(".pdf"):
         raise PdfUploadError("Please upload a valid PDF file (.pdf).")
+
+    # Sanitize filename: strip directory paths, null bytes, and control characters
+    filename = filename.replace("\x00", "").replace("\\", "/").split("/")[-1].strip()
+    filename = "".join(ch for ch in filename if ord(ch) >= 32)[:180] or "upload.pdf"
 
     max_bytes = settings.MAX_PDF_SIZE_MB * 1024 * 1024
     if len(file_bytes) == 0:
@@ -160,7 +164,8 @@ def ingest_pdf_bytes(
                 pdf_record.save(update_fields=["status", "error_message"])
                 raise PdfUploadError(pdf_record.error_message)
     except RuntimeError as exc:
-        raise PdfUploadError(str(exc)) from exc
+        logger.exception("Storage error while ingesting PDF")
+        raise PdfUploadError("Could not process PDF due to a storage error. Please try again.") from exc
 
     bills_created = 0
     skipped_duplicates = 0

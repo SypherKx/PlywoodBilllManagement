@@ -14,6 +14,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, IntegerField, Q, Value, When
@@ -26,6 +27,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
+from bills.middleware import get_client_ip
 from bills.models import (
     Bill,
     BillLine,
@@ -101,6 +103,20 @@ def login_view(request: HttpRequest) -> HttpResponse:
         username = request.POST.get("username", "").strip()
         password = request.POST.get("password", "")
         posted_role = request.POST.get("login_role", "").strip()
+        client_ip = get_client_ip(request)
+        lock_key = f"login_fail:{client_ip}:{username.lower()}"
+        fail_count = cache.get(lock_key, 0)
+        if fail_count >= 5:
+            return render(
+                request,
+                "bills/login.html",
+                {
+                    "error": "Too many failed login attempts. Please wait 10 minutes before trying again.",
+                    "selected_role": selected_role,
+                },
+                status=429,
+            )
+
         user = authenticate(request, username=username, password=password)
         if user is not None:
             user_is_master = is_master_admin(user)
@@ -109,6 +125,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
             elif posted_role == "master_admin" and not user_is_master:
                 error = "This is an Employee account. Please select 'Employee' above to sign in."
             else:
+                cache.delete(lock_key)
                 login(request, user)
                 next_url = request.GET.get("next", "")
                 if next_url and url_has_allowed_host_and_scheme(
@@ -119,6 +136,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
                     return redirect(next_url)
                 return redirect("upload_page")
         else:
+            cache.set(lock_key, fail_count + 1, timeout=600)
             error = "Invalid username or password. Please try again."
 
     return render(
@@ -275,9 +293,17 @@ def upload_single_pdf(request: HttpRequest) -> JsonResponse:
     if uploaded_file is None:
         return JsonResponse({"ok": False, "error": "No PDF file was received."}, status=400)
 
+    safe_name = (uploaded_file.name or "upload.pdf").replace("\x00", "").replace("\\", "/").split("/")[-1][:180]
+    max_bytes = settings.MAX_PDF_SIZE_MB * 1024 * 1024
+    if uploaded_file.size is not None and uploaded_file.size > max_bytes:
+        return JsonResponse(
+            {"ok": False, "filename": safe_name, "error": f"File exceeds the {settings.MAX_PDF_SIZE_MB} MB size limit."},
+            status=400,
+        )
+
     try:
-        file_bytes = uploaded_file.read()
-        pdf_rec, summary = ingest_pdf_bytes(batch, uploaded_file.name, file_bytes, uploaded_by=request.user)
+        file_bytes = uploaded_file.read(max_bytes + 1)
+        pdf_rec, summary = ingest_pdf_bytes(batch, safe_name, file_bytes, uploaded_by=request.user)
         request.session["selected_pdf_id"] = pdf_rec.id
         return JsonResponse(
             {
@@ -288,7 +314,7 @@ def upload_single_pdf(request: HttpRequest) -> JsonResponse:
             }
         )
     except PdfUploadError as exc:
-        return JsonResponse({"ok": False, "filename": uploaded_file.name, "error": str(exc)}, status=400)
+        return JsonResponse({"ok": False, "filename": safe_name, "error": str(exc)}, status=400)
 
 
 @login_required
@@ -1361,7 +1387,9 @@ def products_page(request: HttpRequest) -> HttpResponse:
 @require_POST
 def update_product(request: HttpRequest, product_id: int) -> HttpResponse:
     product = get_object_or_404(Product, id=product_id)
-    product.category = request.POST.get("category", product.category)
+    submitted_cat = request.POST.get("category", product.category).strip()
+    if submitted_cat in CATEGORIES:
+        product.category = submitted_cat
     product.brand = request.POST.get("brand", product.brand).strip() or "Unknown"
     product.thickness = request.POST.get("thickness", product.thickness).strip() or "Unknown"
     product.size = request.POST.get("size", product.size).strip() or "Unknown"

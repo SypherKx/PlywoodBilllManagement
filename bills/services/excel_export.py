@@ -26,6 +26,15 @@ TOTAL_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=DARK_SIDE, bottom=DOU
 
 INR_FORMAT = '"₹" #,##,##0.00'
 QTY_FORMAT = '#,##0.00'
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_excel_text(value: str | None) -> str:
+    """Neutralize Excel/CSV formula injection on untrusted text values."""
+    text = "" if value is None else str(value)
+    if text and text[0] in _FORMULA_PREFIXES:
+        return "'" + text
+    return text
 
 
 def _style_header(ws, row_idx: int, col_count: int, left_cols: int = 3) -> None:
@@ -163,12 +172,12 @@ def generate_excel_report(
             desc = line.raw_description
             if line.full_size_note:
                 desc = f"{desc} [{line.full_size_note}]"
-            ws_items.cell(row=item_row, column=1, value=bill.bill_number)
-            ws_items.cell(row=item_row, column=2, value=desc)
-            ws_items.cell(row=item_row, column=3, value=line.category)
+            ws_items.cell(row=item_row, column=1, value=_safe_excel_text(bill.bill_number))
+            ws_items.cell(row=item_row, column=2, value=_safe_excel_text(desc))
+            ws_items.cell(row=item_row, column=3, value=_safe_excel_text(line.category))
             c_qty = ws_items.cell(row=item_row, column=4, value=float(line.quantity))
             c_qty.number_format = QTY_FORMAT
-            ws_items.cell(row=item_row, column=5, value=line.unit)
+            ws_items.cell(row=item_row, column=5, value=_safe_excel_text(line.unit))
 
             cp_cell = ws_items.cell(
                 row=item_row,
@@ -204,8 +213,8 @@ def generate_excel_report(
             column=1,
             value=bill.bill_date.strftime("%d-%m-%Y") if bill.bill_date else "Unknown",
         )
-        ws_sum.cell(row=sum_row, column=2, value=bill.bill_number)
-        ws_sum.cell(row=sum_row, column=3, value=bill.customer_name or "-")
+        ws_sum.cell(row=sum_row, column=2, value=_safe_excel_text(bill.bill_number))
+        ws_sum.cell(row=sum_row, column=3, value=_safe_excel_text(bill.customer_name or "-"))
 
         if bill_item_end >= bill_item_start:
             sales_formula = f"=SUM('Item Details'!I{bill_item_start}:I{bill_item_end})"
@@ -380,12 +389,12 @@ def generate_excel_report(
             if p.freight_status_note:
                 reasons.append(p.freight_status_note)
             vals = [
-                bill.bill_number,
+                _safe_excel_text(bill.bill_number),
                 bill.bill_date.strftime("%d-%m-%Y") if bill.bill_date else "Unknown",
-                bill.customer_name or "-",
+                _safe_excel_text(bill.customer_name or "-"),
                 bill.status,
-                "; ".join(reasons),
-                f"{bill.source_file} (p. {', '.join(map(str, bill.source_pages))})",
+                _safe_excel_text("; ".join(reasons)),
+                _safe_excel_text(f"{bill.source_file} (p. {', '.join(map(str, bill.source_pages))})"),
             ]
             for c_i, v in enumerate(vals, start=1):
                 ws_rev.cell(row=rev_row, column=c_i, value=v)
