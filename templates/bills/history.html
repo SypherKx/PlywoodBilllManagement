@@ -40,11 +40,8 @@
               </p>
             </div>
             <div class="flex flex-wrap gap-2">
-              <a href="{% url 'export_pdf' %}?batch_id={{ b.id }}" class="btn-primary text-xs py-2 px-3 min-h-[38px]">Download Batch PDF</a>
               <a href="{% url 'upload_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Open Upload</a>
-              <a href="{% url 'review_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Review Bills</a>
               <a href="{% url 'report_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Day Report</a>
-              <a href="{% url 'reports_hub_page' %}?period=day&date={{ b.upload_date|date:'Y-m-d' }}" class="btn-outline text-xs">Reports Hub</a>
             </div>
           </li>
           {% endfor %}
