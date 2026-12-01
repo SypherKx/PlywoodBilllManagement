@@ -206,7 +206,7 @@ def generate_pdf_report(
     elements = []
     logo_path = settings.BASE_DIR / "static" / "bills" / "logo.png"
     if logo_path.exists():
-        logo_img = Image(str(logo_path), width=42 * mm, height=16 * mm, kind="proportional")
+        logo_img = Image(str(logo_path), width=52 * mm, height=20 * mm, kind="proportional")
         logo_img.hAlign = "LEFT"
         elements.append(logo_img)
         elements.append(Spacer(1, 3 * mm))
