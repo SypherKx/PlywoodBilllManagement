@@ -102,28 +102,38 @@
 <body class="min-h-screen flex flex-col overflow-x-hidden">
   <!-- White Top Nav Bar -->
   <header class="bg-white border-b border-line sticky top-0 z-30">
-    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 flex flex-col md:flex-row md:items-center md:justify-between md:h-[72px]">
-      <div class="flex items-center justify-between gap-3 py-2.5 md:py-0">
-        <a href="{% url 'upload_page' %}" class="flex items-center shrink-0">
-          <img src="{% static 'bills/logo.png' %}" alt="{{ showroom_name }}" class="h-12 sm:h-14 w-auto object-contain" />
-        </a>
-        {% if user.is_authenticated %}
-        <div class="flex md:hidden items-center gap-2 shrink-0">
-          <span class="inline-flex px-2.5 py-1 rounded-full bg-mint-50 border border-mint-200 text-forest text-[11px] font-bold whitespace-nowrap">
-            {{ user_role_label }}
-          </span>
-          <form method="post" action="{% url 'logout' %}" class="inline">
-            {% csrf_token %}
-            <button type="submit" class="px-2.5 py-2 min-h-[40px] text-muted hover:text-loss text-xs font-semibold whitespace-nowrap">
-              Logout
-            </button>
-          </form>
-        </div>
-        {% endif %}
-      </div>
+    <div class="max-w-[1200px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-3 h-[68px] md:h-[72px]">
+      <a href="{% url 'upload_page' %}" class="flex items-center shrink-0">
+        <img src="{% static 'bills/logo.png' %}" alt="{{ showroom_name }}" class="h-11 sm:h-14 w-auto object-contain" />
+      </a>
+
       {% if user.is_authenticated %}
-      <div class="flex items-center justify-between md:justify-end gap-3 sm:gap-5 border-t border-line md:border-t-0 py-1.5 md:py-0">
-        <nav class="flex items-center gap-1 sm:gap-2 text-sm font-semibold overflow-x-auto w-full md:w-auto">
+      <!-- Mobile Right Controls: Role Pill + Hamburger Menu Toggle -->
+      <div class="flex md:hidden items-center gap-2 shrink-0">
+        <span class="inline-flex px-2.5 py-1 rounded-full bg-mint-50 border border-mint-200 text-forest text-[11px] font-bold whitespace-nowrap">
+          {{ user_role_label }}
+        </span>
+        <button type="button"
+                id="mobile-menu-btn"
+                aria-label="Toggle navigation menu"
+                aria-expanded="false"
+                onclick="toggleMobileMenu()"
+                class="relative inline-flex items-center justify-center w-11 h-11 rounded-[8px] border border-cardborder bg-white text-heading hover:bg-mint-50 hover:border-primary transition-colors">
+          <svg id="mobile-menu-icon-open" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <svg id="mobile-menu-icon-close" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+          {% if is_master_admin and flow_stats.needs_review_count > 0 %}
+          <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-loss ring-2 ring-white"></span>
+          {% endif %}
+        </button>
+      </div>
+
+      <!-- Desktop Nav + Role + Logout -->
+      <div class="hidden md:flex items-center justify-end gap-4">
+        <nav class="flex items-center gap-1.5 text-sm font-semibold">
           <a href="{% url 'upload_page' %}"
              class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab in 'upload review report' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
             {% if is_master_admin %}Today{% else %}Upload{% endif %}
@@ -151,7 +161,7 @@
           </a>
         </nav>
 
-        <div class="hidden md:flex items-center gap-2 pl-3 border-l border-line shrink-0">
+        <div class="flex items-center gap-2 pl-3 border-l border-line shrink-0">
           <span class="inline-flex px-2.5 py-1 rounded-full bg-mint-50 border border-mint-200 text-forest text-[11px] font-bold whitespace-nowrap">
             {{ user_role_label }}
           </span>
@@ -165,6 +175,61 @@
       </div>
       {% endif %}
     </div>
+
+    {% if user.is_authenticated %}
+    <!-- Mobile Dropdown Menu -->
+    <div id="mobile-menu-panel" class="hidden md:hidden border-t border-line bg-white px-4 py-3 space-y-1 shadow-md">
+      <a href="{% url 'upload_page' %}"
+         class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab in 'upload review report' %}text-primary bg-mint-50{% else %}text-body hover:bg-tint{% endif %}">
+        <span>{% if is_master_admin %}Today's Overview{% else %}Upload PDFs{% endif %}</span>
+      </a>
+      {% if is_master_admin %}
+      <a href="{% url 'review_page' %}?filter=unverified"
+         class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'unverified' %}text-loss bg-red-50{% else %}text-body hover:bg-tint{% endif %}">
+        <span>Unverified Bills</span>
+        {% if flow_stats.needs_review_count > 0 %}
+        <span class="px-2 py-0.5 rounded-full bg-loss text-white text-xs font-bold leading-none">{{ flow_stats.needs_review_count }}</span>
+        {% endif %}
+      </a>
+      <a href="{% url 'reports_hub_page' %}"
+         class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'reports' %}text-primary bg-mint-50{% else %}text-body hover:bg-tint{% endif %}">
+        <span>Reports</span>
+      </a>
+      <a href="{% url 'history_page' %}"
+         class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'history' %}text-primary bg-mint-50{% else %}text-body hover:bg-tint{% endif %}">
+        <span>History</span>
+      </a>
+      {% endif %}
+      <a href="{% url 'products_page' %}"
+         class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:bg-tint{% endif %}">
+        <span>Products</span>
+      </a>
+      <div class="pt-2 mt-2 border-t border-line">
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <button type="submit" class="w-full text-left px-3 py-2.5 rounded-[8px] text-sm font-semibold text-loss hover:bg-red-50">
+            Logout ({{ user.username }})
+          </button>
+        </form>
+      </div>
+    </div>
+    <script>
+      function toggleMobileMenu() {
+        var panel = document.getElementById('mobile-menu-panel');
+        var btn = document.getElementById('mobile-menu-btn');
+        var openIcon = document.getElementById('mobile-menu-icon-open');
+        var closeIcon = document.getElementById('mobile-menu-icon-close');
+        if (!panel || !btn) return;
+        var isHidden = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !isHidden);
+        btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+        if (openIcon && closeIcon) {
+          openIcon.classList.toggle('hidden', isHidden);
+          closeIcon.classList.toggle('hidden', !isHidden);
+        }
+      }
+    </script>
+    {% endif %}
   </header>
 
   {% block page_band %}
