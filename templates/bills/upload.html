@@ -1,6 +1,6 @@
 {% extends "bills/base.html" %}
 {% load indian_format %}
-{% block title %}{% if is_master_admin %}Today's Business Overview{% else %}Upload PDFs{% endif %} — {{ showroom_name }}{% endblock %}
+{% block title %}{% if is_master_admin %}Today's Overview{% else %}Upload PDFs{% endif %}{% endblock %}
 {% block band_eyebrow %}{{ batch.label }} · Date: {{ batch.upload_date|date:"d-m-Y" }}{% endblock %}
 {% block band_title %}{% if is_master_admin %}Today's Business Overview{% else %}Upload Today's Sales Bills{% endif %}{% endblock %}
 
