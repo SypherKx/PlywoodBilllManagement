@@ -49,6 +49,7 @@ from bills.roles import (
     master_admin_required,
 )
 from bills.services.categorizer import CATEGORIES, token_similarity
+from bills.services.excel_export import generate_excel_report
 from bills.services.pdf_export import generate_pdf_report
 from bills.services.indian_numbers import financial_year_for_date, parse_indian_decimal, quantize_money
 from bills.services.ingestion import PdfUploadError, ingest_pdf_bytes
@@ -1450,8 +1451,51 @@ def update_product(request: HttpRequest, product_id: int) -> HttpResponse:
 
 @master_admin_required
 def download_backup(request: HttpRequest) -> HttpResponse:
+    setting = ShowroomSetting.objects.first()
+    showroom_name = setting.showroom_name if setting else "Plywood Centre"
+
+    all_bills = list(
+        Bill.objects.filter(is_active=True)
+        .select_related("batch", "uploaded_pdf")
+        .prefetch_related("lines")
+        .order_by("batch__upload_date", "bill_date", "bill_number", "id")
+    )
+
+    bills_by_day: dict[date, list[Bill]] = {}
+    for b in all_bills:
+        day_key = b.batch.upload_date if b.batch else (b.bill_date or timezone.localdate())
+        bills_by_day.setdefault(day_key, []).append(b)
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        # 1. Master Excel workbook covering all bills across all dates
+        master_xlsx = generate_excel_report(
+            all_bills,
+            f"Full Showroom Backup ({timezone.localdate().strftime('%d %b %Y')})",
+            showroom_name=showroom_name,
+        )
+        zf.writestr("All_Bills_Master_Report.xlsx", master_xlsx)
+
+        # 2. Per-date PDF & Excel reports
+        for day_key, day_bills in sorted(bills_by_day.items(), reverse=True):
+            day_iso = day_key.isoformat()
+            day_label = f"Day Report — {day_key.strftime('%d %b %Y')}"
+            day_pdf = generate_pdf_report(
+                day_bills,
+                day_label,
+                showroom_name=showroom_name,
+                period="day",
+            )
+            zf.writestr(f"Daily_Reports_PDF/{day_iso}_report.pdf", day_pdf)
+
+            day_xlsx = generate_excel_report(
+                day_bills,
+                day_label,
+                showroom_name=showroom_name,
+            )
+            zf.writestr(f"Daily_Reports_Excel/{day_iso}_report.xlsx", day_xlsx)
+
+        # 3. Raw JSON backup for technical restore
         data = {
             "exported_at": timezone.now().isoformat(),
             "products": list(
@@ -1467,6 +1511,8 @@ def download_backup(request: HttpRequest) -> HttpResponse:
                     "bill_date": b.bill_date.isoformat() if b.bill_date else None,
                     "customer_name": b.customer_name,
                     "goods_total": str(b.goods_total),
+                    "cgst_amount": str(b.cgst_amount),
+                    "sgst_amount": str(b.sgst_amount),
                     "freight_charged": str(b.freight_charged),
                     "actual_freight_cost": str(b.actual_freight_cost) if b.actual_freight_cost is not None else None,
                     "round_off": str(b.round_off),
@@ -1488,14 +1534,15 @@ def download_backup(request: HttpRequest) -> HttpResponse:
                         for ln in b.lines.all()
                     ],
                 }
-                for b in Bill.objects.prefetch_related("lines").all()
+                for b in all_bills
             ],
         }
-        zf.writestr("database_backup.json", json.dumps(data, indent=2, default=str))
+        zf.writestr("raw_backup/database_backup.json", json.dumps(data, indent=2, default=str))
 
-        for pdf_file in settings.PRIVATE_STORAGE_ROOT.rglob("*.pdf"):
-            zf.write(pdf_file, arcname=f"pdfs/{pdf_file.name}")
+        if settings.PRIVATE_STORAGE_ROOT.exists():
+            for pdf_file in settings.PRIVATE_STORAGE_ROOT.rglob("*.pdf"):
+                zf.write(pdf_file, arcname=f"pdfs/{pdf_file.name}")
 
     response = HttpResponse(buf.getvalue(), content_type="application/zip")
-    response["Content-Disposition"] = f'attachment; filename="showroom-backup-{date.today().isoformat()}.zip"'
+    response["Content-Disposition"] = f'attachment; filename="plywood-centre-backup-{date.today().isoformat()}.zip"'
     return response
