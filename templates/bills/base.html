@@ -377,5 +377,38 @@
 
     {% block content %}{% endblock %}
   </main>
+
+  <script>
+    (function () {
+      var KEY = 'plywood_scroll_restore';
+      try {
+        var raw = sessionStorage.getItem(KEY);
+        if (raw) {
+          sessionStorage.removeItem(KEY);
+          var saved = JSON.parse(raw);
+          if (saved && saved.path === window.location.pathname && (Date.now() - saved.ts) < 30000) {
+            requestAnimationFrame(function () {
+              window.scrollTo({ top: saved.y || 0, behavior: 'instant' });
+            });
+          }
+        }
+      } catch (e) {}
+
+      document.addEventListener('submit', function (ev) {
+        var form = ev.target;
+        if (!form || !form.tagName || form.tagName.toLowerCase() !== 'form') return;
+        var action = (form.getAttribute('action') || '').toLowerCase();
+        if (action.indexOf('logout') !== -1 || action.indexOf('login') !== -1) return;
+        if (window.location.pathname === '/login/') return;
+        try {
+          sessionStorage.setItem(KEY, JSON.stringify({
+            path: window.location.pathname,
+            y: window.scrollY || window.pageYOffset || 0,
+            ts: Date.now()
+          }));
+        } catch (e) {}
+      }, true);
+    })();
+  </script>
 </body>
 </html>
