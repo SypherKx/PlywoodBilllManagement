@@ -171,6 +171,17 @@
               Logout
             </button>
           </form>
+          {% if is_master_admin %}
+          <form method="post" action="{% url 'logout_all_devices' %}" class="inline"
+                onsubmit="return confirm('Log out all users (Owner & Employee) from every device and browser?');">
+            {% csrf_token %}
+            <button type="submit"
+                    title="Log out all users from every device"
+                    class="px-2 py-1.5 min-h-[36px] rounded-[6px] border border-red-200 text-loss hover:bg-red-50 text-[11px] font-semibold whitespace-nowrap">
+              Logout All
+            </button>
+          </form>
+          {% endif %}
         </div>
       </div>
       {% endif %}
@@ -204,13 +215,22 @@
          class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:bg-tint{% endif %}">
         <span>Products</span>
       </a>
-      <div class="pt-2 mt-2 border-t border-line">
+      <div class="pt-2 mt-2 border-t border-line space-y-1">
         <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}
           <button type="submit" class="w-full text-left px-3 py-2.5 rounded-[8px] text-sm font-semibold text-loss hover:bg-red-50">
             Logout ({{ user.username }})
           </button>
         </form>
+        {% if is_master_admin %}
+        <form method="post" action="{% url 'logout_all_devices' %}"
+              onsubmit="return confirm('Log out all users (Owner & Employee) from every device and browser?');">
+          {% csrf_token %}
+          <button type="submit" class="w-full text-left px-3 py-2.5 rounded-[8px] text-sm font-semibold text-loss bg-red-50/70 hover:bg-red-100">
+            Logout from All Devices
+          </button>
+        </form>
+        {% endif %}
       </div>
     </div>
     <script>

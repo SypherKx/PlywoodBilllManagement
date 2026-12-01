@@ -17,12 +17,18 @@
     <div class="space-y-6">
       {% for grp in date_groups %}
       <div class="border border-cardborder rounded-[10px] overflow-hidden">
-        <div class="px-4 py-2.5 bg-mint-50 border-b border-mint-200 flex items-center justify-between">
+        <div class="px-4 py-2.5 bg-mint-50 border-b border-mint-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <span class="px-2.5 py-0.5 rounded bg-primary text-white text-xs font-bold uppercase tracking-wider">Date</span>
             <h3 class="text-sm sm:text-base font-bold text-heading">{{ grp.date_label }}</h3>
+            <span class="text-xs font-semibold text-forest">({{ grp.items|length }} batch{{ grp.items|length|pluralize:"es" }})</span>
           </div>
-          <span class="text-xs font-semibold text-forest">{{ grp.items|length }} batch{{ grp.items|length|pluralize:"es" }}</span>
+          {% if grp.items.0 %}
+          <a href="{% url 'reports_hub_export_pdf' %}?period=day&date={{ grp.items.0.upload_date|date:'Y-m-d' }}"
+             class="btn-primary text-xs py-1.5 px-3 min-h-[36px] inline-flex items-center justify-center whitespace-nowrap">
+            Download {{ grp.date_label }} Report (.pdf)
+          </a>
+          {% endif %}
         </div>
         <ul class="divide-y divide-line px-4">
           {% for b in grp.items %}
@@ -34,6 +40,7 @@
               </p>
             </div>
             <div class="flex flex-wrap gap-2">
+              <a href="{% url 'export_pdf' %}?batch_id={{ b.id }}" class="btn-primary text-xs py-2 px-3 min-h-[38px]">Download Batch PDF</a>
               <a href="{% url 'upload_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Open Upload</a>
               <a href="{% url 'review_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Review Bills</a>
               <a href="{% url 'report_page' %}?batch_id={{ b.id }}" class="btn-outline text-xs">Day Report</a>

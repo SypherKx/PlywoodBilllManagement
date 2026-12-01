@@ -14,6 +14,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.sessions.models import Session
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -152,6 +153,16 @@ def logout_view(request: HttpRequest) -> HttpResponse:
     next_role = request.POST.get("role", "").strip()
     if next_role in ("master_admin", "employee"):
         return redirect(f"{reverse('login')}?role={next_role}")
+    return redirect("login")
+
+
+@master_admin_required
+@require_POST
+def logout_all_devices_view(request: HttpRequest) -> HttpResponse:
+    """Invalidate all active user sessions (Owner & Employee) across every device."""
+    Session.objects.all().delete()
+    logout(request)
+    messages.success(request, "Logged out all users from every device. Please sign in again.")
     return redirect("login")
 
 
@@ -1267,7 +1278,10 @@ def reports_hub_export_pdf(request: HttpRequest) -> HttpResponse:
         period=ctx["period"],
         person_info=ctx.get("person_info"),
     )
-    filename = f"plywood-center-{ctx['period']}-report.pdf"
+    if ctx["period"] == "day" and ctx.get("day_str"):
+        filename = f"plywood-centre-{ctx['day_str']}-report.pdf"
+    else:
+        filename = f"plywood-centre-{ctx['period']}-report.pdf"
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response

@@ -9,7 +9,7 @@
   <a href="{% url 'reports_hub_page' %}" class="btn-outline text-sm bg-white">
     Daily, Weekly &amp; Monthly Reports &rarr;
   </a>
-  <a href="{% url 'export_pdf' %}{% if selected_pdf %}?pdf_id={{ selected_pdf.id }}{% elif pdf_q %}?pdf_q={{ pdf_q|urlencode }}{% endif %}"
+  <a href="{% url 'export_pdf' %}?batch_id={{ batch.id }}{% if selected_pdf %}&pdf_id={{ selected_pdf.id }}{% elif pdf_q %}&pdf_q={{ pdf_q|urlencode }}{% endif %}"
      class="btn-outline text-sm bg-white">
     Download PDF (.pdf)
   </a>
