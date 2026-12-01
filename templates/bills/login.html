@@ -5,14 +5,7 @@
 
 {% block content %}
 <div class="max-w-md mx-auto card-flat p-6 sm:p-8">
-  <h2 class="text-[20px] font-bold text-heading mb-1">Showroom Profit Tracker</h2>
-  <p id="role-helper-text" class="text-sm text-muted mb-5">
-    {% if selected_role == 'employee' %}
-    Staff access: upload invoice PDFs and enter cost prices (profit margins are hidden).
-    {% else %}
-    Master Admin access: full control over bills, profit margins, reports, and settings.
-    {% endif %}
-  </p>
+  <h2 class="text-[20px] font-bold text-heading mb-5">Sign In</h2>
 
   {% if error %}
   <div class="mb-4 p-3 rounded-[8px] border border-loss bg-red-50 text-loss text-sm font-medium">
@@ -27,16 +20,14 @@
       <div class="grid grid-cols-2 gap-2">
         <label class="cursor-pointer">
           <input type="radio" name="login_role" value="master_admin" class="sr-only peer"
-                 {% if selected_role != 'employee' %}checked{% endif %}
-                 onchange="updateRoleText('master_admin')" />
+                 {% if selected_role != 'employee' %}checked{% endif %} />
           <span class="flex flex-col items-center justify-center min-h-[48px] px-3 py-2 rounded-[8px] border border-cardborder text-sm font-semibold text-body peer-checked:border-primary peer-checked:bg-mint-50 peer-checked:text-forest transition-colors">
             Master Admin
           </span>
         </label>
         <label class="cursor-pointer">
           <input type="radio" name="login_role" value="employee" class="sr-only peer"
-                 {% if selected_role == 'employee' %}checked{% endif %}
-                 onchange="updateRoleText('employee')" />
+                 {% if selected_role == 'employee' %}checked{% endif %} />
           <span class="flex flex-col items-center justify-center min-h-[48px] px-3 py-2 rounded-[8px] border border-cardborder text-sm font-semibold text-body peer-checked:border-primary peer-checked:bg-mint-50 peer-checked:text-forest transition-colors">
             Employee
           </span>
@@ -57,16 +48,4 @@
     <button type="submit" class="btn-primary w-full">LOGIN</button>
   </form>
 </div>
-
-<script>
-  function updateRoleText(role) {
-    var el = document.getElementById('role-helper-text');
-    if (!el) return;
-    if (role === 'employee') {
-      el.textContent = 'Staff access: upload invoice PDFs and enter cost prices (profit margins are hidden).';
-    } else {
-      el.textContent = 'Master Admin access: full control over bills, profit margins, reports, and settings.';
-    }
-  }
-</script>
 {% endblock %}
