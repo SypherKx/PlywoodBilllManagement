@@ -69,7 +69,7 @@ def _get_or_create_today_batch() -> UploadBatch:
     return batch
 
 
-def _resolve_active_batch(request: HttpRequest) -> UploadBatch:
+def _resolve_active_batch(request: HttpRequest, create_if_missing: bool = False) -> UploadBatch | None:
     explicit_batch_id = request.GET.get("batch_id")
     if explicit_batch_id:
         batch = UploadBatch.objects.filter(id=explicit_batch_id).first()
@@ -84,9 +84,25 @@ def _resolve_active_batch(request: HttpRequest) -> UploadBatch:
         if batch:
             return batch
 
-    batch = _get_or_create_today_batch()
-    request.session["active_batch_id"] = batch.id
-    return batch
+    batch = UploadBatch.objects.filter(upload_date=today).order_by("-id").first()
+    if batch:
+        request.session["active_batch_id"] = batch.id
+        return batch
+
+    if create_if_missing:
+        batch = _get_or_create_today_batch()
+        request.session["active_batch_id"] = batch.id
+        return batch
+    return None
+
+
+def _display_batch_or_placeholder(request: HttpRequest) -> UploadBatch:
+    """Return active saved batch, or an unsaved placeholder for today when nothing is uploaded yet."""
+    batch = _resolve_active_batch(request, create_if_missing=False)
+    if batch is not None:
+        return batch
+    today = timezone.localdate()
+    return UploadBatch(upload_date=today, label=f"Batch {today.strftime('%d-%m-%Y')}")
 
 
 @sensitive_post_parameters("password")
@@ -204,8 +220,12 @@ def toggle_employee_view(request: HttpRequest, user_id: int) -> HttpResponse:
 
 @login_required
 def upload_page(request: HttpRequest) -> HttpResponse:
-    batch = _resolve_active_batch(request)
-    pdfs = list(batch.pdfs.filter(is_return=False).select_related("uploaded_by").order_by("-id"))
+    batch = _display_batch_or_placeholder(request)
+    pdfs = (
+        list(batch.pdfs.filter(is_return=False).select_related("uploaded_by").order_by("-id"))
+        if batch.id
+        else []
+    )
     admin_stats = None
     admin_pdf_rows = []
     employee_pending_pdfs = []
@@ -236,11 +256,15 @@ def upload_page(request: HttpRequest) -> HttpResponse:
         pdfs = employee_pending_pdfs + employee_done_pdfs
 
     if is_master_admin(request.user):
-        active_bills = list(
-            batch.bills.filter(is_active=True, is_return=False)
-            .select_related("uploaded_pdf")
-            .prefetch_related("lines")
-            .order_by("bill_date", "bill_number", "id")
+        active_bills = (
+            list(
+                batch.bills.filter(is_active=True, is_return=False)
+                .select_related("uploaded_pdf")
+                .prefetch_related("lines")
+                .order_by("bill_date", "bill_number", "id")
+            )
+            if batch.id
+            else []
         )
         total_sp = Decimal("0.00")
         total_cp = Decimal("0.00")
@@ -326,7 +350,7 @@ def upload_page(request: HttpRequest) -> HttpResponse:
 
 
 def _handle_pdf_upload(request: HttpRequest, is_return: bool = False) -> JsonResponse:
-    batch = _resolve_active_batch(request)
+    batch = _resolve_active_batch(request, create_if_missing=True)
     uploaded_file = request.FILES.get("file")
     if uploaded_file is None:
         return JsonResponse({"ok": False, "error": "No PDF file was received."}, status=400)
@@ -371,9 +395,11 @@ def upload_return_pdf(request: HttpRequest) -> JsonResponse:
 
 @login_required
 def returns_page(request: HttpRequest) -> HttpResponse:
-    batch = _resolve_active_batch(request)
-    return_pdfs = list(
-        batch.pdfs.filter(is_return=True).select_related("uploaded_by").order_by("-id")
+    batch = _display_batch_or_placeholder(request)
+    return_pdfs = (
+        list(batch.pdfs.filter(is_return=True).select_related("uploaded_by").order_by("-id"))
+        if batch.id
+        else []
     )
     return_bills = list(
         Bill.objects.filter(is_return=True, is_active=True)
@@ -568,8 +594,8 @@ def _build_review_card(bill: Bill) -> dict:
 
 @master_admin_required
 def review_page(request: HttpRequest) -> HttpResponse:
-    batch = _resolve_active_batch(request)
-    batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id"))
+    batch = _display_batch_or_placeholder(request)
+    batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id")) if batch.id else []
     filter_mode = request.GET.get("filter", "").strip()
     active_tab = "unverified" if filter_mode == "unverified" else "review"
 
@@ -578,7 +604,7 @@ def review_page(request: HttpRequest) -> HttpResponse:
     else:
         if request.GET.get("mode") == "batch" and "pdf_id" not in request.GET:
             request.session.pop("selected_pdf_id", None)
-        selected_pdf = _resolve_selected_pdf(request, batch)
+        selected_pdf = _resolve_selected_pdf(request, batch) if batch.id else None
 
     unverified_pdfs = []
     if filter_mode == "unverified":
@@ -600,6 +626,8 @@ def review_page(request: HttpRequest) -> HttpResponse:
         batch.bills.select_related("uploaded_pdf", "duplicate_of__batch")
         .prefetch_related("lines")
         .order_by("bill_date", "bill_number", "id")
+        if batch.id
+        else Bill.objects.none()
     )
     pdf_q = request.GET.get("pdf_q", "").strip()
     if pdf_q:
@@ -839,15 +867,17 @@ def _find_alias_suggestion(line: BillLine, all_products: list[Product]) -> Produ
 
 @employee_required
 def cost_entry_page(request: HttpRequest) -> HttpResponse:
-    batch = _resolve_active_batch(request)
-    batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id"))
-    selected_pdf = _resolve_selected_pdf(request, batch)
+    batch = _display_batch_or_placeholder(request)
+    batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id")) if batch.id else []
+    selected_pdf = _resolve_selected_pdf(request, batch) if batch.id else None
 
     bills_qs = (
         batch.bills.all()
         .select_related("duplicate_of__batch")
         .prefetch_related("lines__product")
         .order_by("bill_date", "bill_number", "id")
+        if batch.id
+        else Bill.objects.none()
     )
     pdf_q = request.GET.get("pdf_q", "").strip()
     if pdf_q:
@@ -1298,10 +1328,10 @@ def _summarize_bills(
 
 def _build_report_context(request: HttpRequest) -> dict:
     """Build context for Step 4: PDF Profit Statement (focused on the selected PDF or current batch)."""
-    batch = _resolve_active_batch(request)
-    batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id"))
-    selected_pdf = _resolve_selected_pdf(request, batch)
-    bills_qs = batch.bills.filter(is_active=True)
+    batch = _display_batch_or_placeholder(request)
+    batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id")) if batch.id else []
+    selected_pdf = _resolve_selected_pdf(request, batch) if batch.id else None
+    bills_qs = batch.bills.filter(is_active=True) if batch.id else Bill.objects.none()
     title_label = batch.label
     pdf_q = request.GET.get("pdf_q", "").strip()
     if pdf_q:
@@ -1505,7 +1535,12 @@ def print_bill(request: HttpRequest, bill_id: int) -> HttpResponse:
 
 @master_admin_required
 def history_page(request: HttpRequest) -> HttpResponse:
-    batches = list(UploadBatch.objects.prefetch_related("bills", "pdfs").order_by("-upload_date", "-id"))
+    batches = list(
+        UploadBatch.objects.filter(Q(pdfs__isnull=False) | Q(bills__isnull=False))
+        .distinct()
+        .prefetch_related("bills", "pdfs")
+        .order_by("-upload_date", "-id")
+    )
     date_groups = _group_by_date(batches, lambda b: b.upload_date)
     return render(
         request,
