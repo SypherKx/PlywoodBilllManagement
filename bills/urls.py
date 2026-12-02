@@ -30,6 +30,9 @@ urlpatterns = [
     path("bills/<int:bill_id>/print/", views.print_bill, name="print_bill"),
 
     path("history/", views.history_page, name="history_page"),
+    path("returns/", views.returns_page, name="returns_page"),
+    path("returns/upload/", views.upload_return_pdf, name="upload_return_pdf"),
+    path("customers/", views.customers_page, name="customers_page"),
     path("products/", views.products_page, name="products_page"),
     path("products/<int:product_id>/update/", views.update_product, name="update_product"),
     path("backup/download/", views.download_backup, name="download_backup"),

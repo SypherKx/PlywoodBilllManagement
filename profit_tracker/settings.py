@@ -79,6 +79,8 @@ TEMPLATES = [
 WSGI_APPLICATION = "profit_tracker.wsgi.application"
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
+if os.environ.get("USE_LOCAL_SQLITE", "").lower() == "true":
+    DATABASE_URL = None
 if DATABASE_URL:
     is_remote_db = "localhost" not in DATABASE_URL and "127.0.0.1" not in DATABASE_URL
     is_pooler = ":6543" in DATABASE_URL or "pooler.supabase.com" in DATABASE_URL

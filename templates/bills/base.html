@@ -155,6 +155,14 @@
             History
           </a>
           {% endif %}
+          <a href="{% url 'returns_page' %}"
+             class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab == 'returns' %}text-loss bg-red-50{% else %}text-body hover:text-loss{% endif %}">
+            Returns
+          </a>
+          <a href="{% url 'customers_page' %}"
+             class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab == 'customers' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
+            Customers
+          </a>
           <a href="{% url 'products_page' %}"
              class="px-3 py-2 min-h-[40px] inline-flex items-center rounded-[8px] whitespace-nowrap {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:text-primary{% endif %}">
             Products
@@ -211,6 +219,14 @@
         <span>History</span>
       </a>
       {% endif %}
+      <a href="{% url 'returns_page' %}"
+         class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'returns' %}text-loss bg-red-50{% else %}text-body hover:bg-tint{% endif %}">
+        <span>Returns</span>
+      </a>
+      <a href="{% url 'customers_page' %}"
+         class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'customers' %}text-primary bg-mint-50{% else %}text-body hover:bg-tint{% endif %}">
+        <span>Customers</span>
+      </a>
       <a href="{% url 'products_page' %}"
          class="flex items-center justify-between px-3 py-2.5 rounded-[8px] text-sm font-semibold {% if active_tab == 'products' %}text-primary bg-mint-50{% else %}text-body hover:bg-tint{% endif %}">
         <span>Products</span>

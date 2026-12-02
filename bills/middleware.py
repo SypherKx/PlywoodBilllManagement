@@ -28,7 +28,7 @@ def _is_rate_limited(bucket: str, limit: int, window_seconds: int) -> tuple[bool
 
 
 def _rate_limit_response(request: HttpRequest, retry_after: int, message: str) -> HttpResponse:
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.path == "/upload-pdf/":
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.path in ("/upload-pdf/", "/returns/upload/"):
         resp = JsonResponse({"ok": False, "error": message}, status=429)
     else:
         resp = HttpResponse(message, status=429, content_type="text/plain; charset=utf-8")
@@ -73,7 +73,7 @@ class SecurityHardeningMiddleware:
                         request, retry, "Too many login attempts. Please wait a minute and try again."
                     )
 
-            if path == "/upload-pdf/" and request.method == "POST":
+            if path in ("/upload-pdf/", "/returns/upload/") and request.method == "POST":
                 limited, retry = _is_rate_limited(f"upload:{ip}", limit=25, window_seconds=60)
                 if limited:
                     return _rate_limit_response(

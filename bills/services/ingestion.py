@@ -76,6 +76,7 @@ def ingest_pdf_bytes(
     filename: str,
     file_bytes: bytes,
     uploaded_by=None,
+    is_return: bool = False,
 ) -> Tuple[UploadedPdf, dict]:
     """
     Validate, parse, and persist extracted text/data for one PDF file.
@@ -100,7 +101,9 @@ def ingest_pdf_bytes(
     file_hash = compute_file_sha256(file_bytes)
 
     # Check if exact same PDF file was already processed in THIS batch
-    existing_pdf_in_same_batch = batch.pdfs.filter(file_hash=file_hash, status="completed").first()
+    existing_pdf_in_same_batch = batch.pdfs.filter(
+        file_hash=file_hash, status="completed", is_return=is_return
+    ).first()
     if existing_pdf_in_same_batch:
         dup_pdf = UploadedPdf.objects.create(
             batch=batch,
@@ -110,6 +113,7 @@ def ingest_pdf_bytes(
             storage_path=existing_pdf_in_same_batch.storage_path,
             file_size_bytes=len(file_bytes),
             page_count=existing_pdf_in_same_batch.page_count,
+            is_return=is_return,
             status="duplicate",
             error_message="This PDF was already uploaded in this batch — skipped to prevent double counting.",
         )
@@ -147,6 +151,7 @@ def ingest_pdf_bytes(
                 storage_path=rel_path,
                 file_size_bytes=len(file_bytes),
                 page_count=page_count,
+                is_return=is_return,
                 status="processing",
             )
 
@@ -228,6 +233,7 @@ def ingest_pdf_bytes(
                 amount_in_words=pb.amount_in_words,
                 qty_summary=pb.qty_summary,
                 content_hash="",
+                is_return=is_return,
                 is_active=False,
             )
             bill.save()
@@ -283,11 +289,12 @@ def ingest_pdf_bytes(
 
             new_hash = compute_bill_content_hash(bill)
 
-            # Check duplicate (bill_number + financial_year) among existing active bills
+            # Check duplicate (bill_number + financial_year + is_return) among existing active bills
             existing_active = (
                 Bill.objects.filter(
                     bill_number=bill.bill_number,
                     financial_year=bill.financial_year,
+                    is_return=is_return,
                     is_active=True,
                 )
                 .exclude(id=bill.id)

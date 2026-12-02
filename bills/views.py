@@ -205,13 +205,39 @@ def toggle_employee_view(request: HttpRequest, user_id: int) -> HttpResponse:
 @login_required
 def upload_page(request: HttpRequest) -> HttpResponse:
     batch = _resolve_active_batch(request)
-    pdfs = list(batch.pdfs.select_related("uploaded_by").order_by("-id"))
+    pdfs = list(batch.pdfs.filter(is_return=False).select_related("uploaded_by").order_by("-id"))
     admin_stats = None
     admin_pdf_rows = []
+    employee_pending_pdfs = []
+    employee_done_pdfs = []
+
+    if not is_master_admin(request.user):
+        emp_lines = BillLine.objects.filter(
+            bill__batch=batch,
+            bill__is_active=True,
+            bill__is_return=False,
+        ).values("bill__uploaded_pdf_id", "cost_price_per_unit")
+        pdf_line_stats: dict[int, list[int]] = {}
+        for row in emp_lines:
+            pid = row["bill__uploaded_pdf_id"]
+            st = pdf_line_stats.setdefault(pid, [0, 0])  # [total_lines, pending_lines]
+            st[0] += 1
+            if row["cost_price_per_unit"] is None:
+                st[1] += 1
+        for pdf_rec in pdfs:
+            tot, pend = pdf_line_stats.get(pdf_rec.id, [0, 0])
+            pdf_rec.total_cp_lines = tot
+            pdf_rec.pending_cp_lines = pend
+            pdf_rec.cp_done = tot > 0 and pend == 0
+            if pdf_rec.cp_done:
+                employee_done_pdfs.append(pdf_rec)
+            else:
+                employee_pending_pdfs.append(pdf_rec)
+        pdfs = employee_pending_pdfs + employee_done_pdfs
 
     if is_master_admin(request.user):
         active_bills = list(
-            batch.bills.filter(is_active=True)
+            batch.bills.filter(is_active=True, is_return=False)
             .select_related("uploaded_pdf")
             .prefetch_related("lines")
             .order_by("bill_date", "bill_number", "id")
@@ -289,6 +315,8 @@ def upload_page(request: HttpRequest) -> HttpResponse:
             "active_tab": "upload",
             "batch": batch,
             "pdfs": pdfs,
+            "employee_pending_count": len(employee_pending_pdfs),
+            "employee_done_count": len(employee_done_pdfs),
             "admin_stats": admin_stats,
             "admin_pdf_rows": admin_pdf_rows,
             "today_str": timezone.localdate().strftime("%d %b %Y"),
@@ -297,9 +325,7 @@ def upload_page(request: HttpRequest) -> HttpResponse:
     )
 
 
-@login_required
-@require_POST
-def upload_single_pdf(request: HttpRequest) -> JsonResponse:
+def _handle_pdf_upload(request: HttpRequest, is_return: bool = False) -> JsonResponse:
     batch = _resolve_active_batch(request)
     uploaded_file = request.FILES.get("file")
     if uploaded_file is None:
@@ -315,7 +341,9 @@ def upload_single_pdf(request: HttpRequest) -> JsonResponse:
 
     try:
         file_bytes = uploaded_file.read(max_bytes + 1)
-        pdf_rec, summary = ingest_pdf_bytes(batch, safe_name, file_bytes, uploaded_by=request.user)
+        pdf_rec, summary = ingest_pdf_bytes(
+            batch, safe_name, file_bytes, uploaded_by=request.user, is_return=is_return
+        )
         request.session["selected_pdf_id"] = pdf_rec.id
         return JsonResponse(
             {
@@ -327,6 +355,120 @@ def upload_single_pdf(request: HttpRequest) -> JsonResponse:
         )
     except PdfUploadError as exc:
         return JsonResponse({"ok": False, "filename": safe_name, "error": str(exc)}, status=400)
+
+
+@login_required
+@require_POST
+def upload_single_pdf(request: HttpRequest) -> JsonResponse:
+    return _handle_pdf_upload(request, is_return=False)
+
+
+@login_required
+@require_POST
+def upload_return_pdf(request: HttpRequest) -> JsonResponse:
+    return _handle_pdf_upload(request, is_return=True)
+
+
+@login_required
+def returns_page(request: HttpRequest) -> HttpResponse:
+    batch = _resolve_active_batch(request)
+    return_pdfs = list(
+        batch.pdfs.filter(is_return=True).select_related("uploaded_by").order_by("-id")
+    )
+    return_bills = list(
+        Bill.objects.filter(is_return=True, is_active=True)
+        .select_related("uploaded_pdf", "batch", "uploaded_pdf__uploaded_by")
+        .prefetch_related("lines")
+        .order_by("-batch__upload_date", "-id")
+    )
+    master = is_master_admin(request.user)
+    return_rows = []
+    total_return_sales = Decimal("0.00")
+    total_return_cost = Decimal("0.00")
+    total_return_profit = Decimal("0.00")
+
+    for b in return_bills:
+        bp = compute_bill_profit(b)
+        return_rows.append({"bill": b, "profit": bp})
+        if master and not bp.is_excluded_from_totals:
+            total_return_sales += bp.goods_sales
+            total_return_cost += bp.total_cost or Decimal("0.00")
+            total_return_profit += bp.net_profit or Decimal("0.00")
+
+    return render(
+        request,
+        "bills/returns.html",
+        {
+            "active_tab": "returns",
+            "batch": batch,
+            "return_pdfs": return_pdfs,
+            "return_rows": return_rows,
+            "total_return_sales": quantize_money(total_return_sales),
+            "total_return_cost": quantize_money(total_return_cost),
+            "total_return_profit": quantize_money(total_return_profit),
+            "today_str": timezone.localdate().strftime("%d %b %Y"),
+            "max_mb": settings.MAX_PDF_SIZE_MB,
+        },
+    )
+
+
+@login_required
+def customers_page(request: HttpRequest) -> HttpResponse:
+    q = request.GET.get("q", "").strip()
+    bills_qs = (
+        Bill.objects.filter(is_active=True)
+        .select_related("batch", "uploaded_pdf")
+        .order_by("-bill_date", "-id")
+    )
+    if q:
+        bills_qs = bills_qs.filter(customer_name__icontains=q)
+
+    cust_map: dict[str, dict] = {}
+    for b in bills_qs:
+        display_name = " ".join((b.customer_name or "").split()) or "Walk-in / Unknown"
+        norm_key = display_name.lower()
+        entry = cust_map.setdefault(
+            norm_key,
+            {
+                "name": display_name,
+                "mobile": b.customer_mobile or "",
+                "address": b.customer_address or "",
+                "sale_count": 0,
+                "return_count": 0,
+                "total_count": 0,
+                "latest_date": b.bill_date or (b.batch.upload_date if b.batch else None),
+                "bills": [],
+            },
+        )
+        if b.customer_mobile and not entry["mobile"]:
+            entry["mobile"] = b.customer_mobile
+        if b.customer_address and not entry["address"]:
+            entry["address"] = b.customer_address
+        if b.is_return:
+            entry["return_count"] += 1
+        else:
+            entry["sale_count"] += 1
+        entry["total_count"] += 1
+        b_date = b.bill_date or (b.batch.upload_date if b.batch else None)
+        if b_date and (entry["latest_date"] is None or b_date > entry["latest_date"]):
+            entry["latest_date"] = b_date
+        entry["bills"].append(b)
+
+    customers_list = sorted(
+        cust_map.values(),
+        key=lambda c: (-c["total_count"], c["name"].lower()),
+    )
+    return render(
+        request,
+        "bills/customers.html",
+        {
+            "active_tab": "customers",
+            "customers": customers_list,
+            "q": q,
+            "total_customers": len(customers_list),
+            "today_str": timezone.localdate().strftime("%d %b %Y"),
+        },
+    )
 
 
 @login_required
@@ -720,7 +862,10 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
     bill_cards = []
     total_lines_count = 0
     entered_lines_count = 0
-    for bill in bills:
+    sale_bills = [b for b in bills if not b.is_return]
+    return_bills = [b for b in bills if b.is_return]
+
+    for bill in sale_bills:
         p = compute_bill_profit(bill)
         lines_data = []
         for ln in bill.lines.all():
@@ -923,7 +1068,10 @@ def _summarize_bills(
     excluded_links = []
     total_items_sold = 0
 
-    for bill in bills:
+    sale_bills = [b for b in bills if not b.is_return]
+    return_bills = [b for b in bills if b.is_return]
+
+    for bill in sale_bills:
         bp = compute_bill_profit(bill)
         bill_rows.append({"bill": bill, "profit": bp})
         bill_lines = list(bill.lines.all())
@@ -1064,14 +1212,37 @@ def _summarize_bills(
         reverse=True,
     )
     bill_date_groups = _group_by_date(bill_rows, lambda r: r["bill"].batch.upload_date)
-    all_final = len(bills) > 0 and excluded_count == 0
-    verified_bills_count = sum(1 for b in bills if b.status == "Verified" and not b.is_duplicate_conflict)
+    all_final = len(sale_bills) > 0 and excluded_count == 0
+    verified_bills_count = sum(1 for b in sale_bills if b.status == "Verified" and not b.is_duplicate_conflict)
     costed_items_count = sum(1 for it in all_items if not it["profit"].is_pending)
     overall_margin = (
         quantize_money((total_goods_profit / total_goods_sales) * Decimal("100"))
         if total_goods_sales > Decimal("0.00")
         else Decimal("0.00")
     )
+
+    # Returns summary (shown in its own box at the bottom of Day / Weekly / Monthly reports)
+    return_rows = []
+    return_sales = Decimal("0.00")
+    return_cost = Decimal("0.00")
+    return_profit_deduction = Decimal("0.00")
+    return_included_count = 0
+    return_excluded_count = 0
+    for rb in return_bills:
+        rbp = compute_bill_profit(rb)
+        return_rows.append({"bill": rb, "profit": rbp})
+        if rbp.is_excluded_from_totals:
+            return_excluded_count += 1
+        else:
+            return_included_count += 1
+            return_sales += rbp.goods_sales
+            return_cost += rbp.total_cost or Decimal("0.00")
+            return_profit_deduction += rbp.net_profit or Decimal("0.00")
+
+    return_sales = quantize_money(return_sales)
+    return_cost = quantize_money(return_cost)
+    return_profit_deduction = quantize_money(return_profit_deduction)
+    net_profit_after_returns = quantize_money(total_net_profit - return_profit_deduction)
 
     person_info = None
     unique_custs = {b.customer_name.strip() for b in bills if b.customer_name.strip()}
@@ -1089,12 +1260,12 @@ def _summarize_bills(
         "selected_pdf": selected_pdf,
         "person_info": person_info,
         "title_label": title_label,
-        "bills": bills,
+        "bills": sale_bills,
         "bill_rows": bill_rows,
         "all_items": all_items,
         "total_items_sold": total_items_sold,
         "verified_bills_count": verified_bills_count,
-        "total_bills_count": len(bills),
+        "total_bills_count": len(sale_bills),
         "costed_items_count": costed_items_count,
         "pdf_summaries": pdf_summaries,
         "date_summaries": date_summaries,
@@ -1114,6 +1285,14 @@ def _summarize_bills(
         "all_final": all_final,
         "categories": categories,
         "customers": customers,
+        "return_rows": return_rows,
+        "return_bills_count": len(return_bills),
+        "return_included_count": return_included_count,
+        "return_excluded_count": return_excluded_count,
+        "return_sales": return_sales,
+        "return_cost": return_cost,
+        "return_profit_deduction": return_profit_deduction,
+        "net_profit_after_returns": net_profit_after_returns,
     }
 
 
@@ -1272,8 +1451,9 @@ def reports_hub_export_pdf(request: HttpRequest) -> HttpResponse:
     _record_generated_report(request, f"reports_hub_{ctx.get('period', 'day')}", ctx)
     setting = ShowroomSetting.objects.first()
     showroom_name = setting.showroom_name if setting else "Plywood Center"
+    all_report_bills = ctx["bills"] + [r["bill"] for r in ctx.get("return_rows", [])]
     pdf_bytes = generate_pdf_report(
-        ctx["bills"],
+        all_report_bills,
         ctx["title_label"],
         showroom_name=showroom_name,
         period=ctx["period"],
@@ -1302,8 +1482,9 @@ def export_pdf(request: HttpRequest) -> HttpResponse:
     _record_generated_report(request, "batch_profit_pdf", ctx)
     setting = ShowroomSetting.objects.first()
     showroom_name = setting.showroom_name if setting else "Plywood Center"
+    all_report_bills = ctx["bills"] + [r["bill"] for r in ctx.get("return_rows", [])]
     pdf_bytes = generate_pdf_report(
-        ctx["bills"],
+        all_report_bills,
         ctx["title_label"],
         showroom_name=showroom_name,
         period="day",

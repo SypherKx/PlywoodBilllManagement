@@ -123,7 +123,10 @@ def generate_pdf_report(
     prod_map: dict[tuple[str, str, str], dict] = {}
     bill_rows_data = []
 
-    for bill in bills:
+    sale_bills = [b for b in bills if not getattr(b, "is_return", False)]
+    return_bills = [b for b in bills if getattr(b, "is_return", False)]
+
+    for bill in sale_bills:
         bp = compute_bill_profit(bill)
         lines = list(bill.lines.all())
 
@@ -332,6 +335,50 @@ def generate_pdf_report(
         )
         t_bills.setStyle(_table_style([3, 4, 5]))
         elements.append(t_bills)
+
+    # 6. Returns Summary (deducted at the end)
+    if return_bills:
+        ret_sales = Decimal("0.00")
+        ret_cost = Decimal("0.00")
+        ret_profit = Decimal("0.00")
+        ret_rows = [["Return Bill No.", "Date", "Customer", "Return SP", "Return CP", "Profit Deducted", "Status"]]
+        for rb in return_bills:
+            rbp = compute_bill_profit(rb)
+            if not rbp.is_excluded_from_totals:
+                ret_sales += rbp.goods_sales
+                ret_cost += rbp.total_cost or Decimal("0.00")
+                ret_profit += rbp.net_profit or Decimal("0.00")
+            ret_rows.append(
+                [
+                    rb.bill_number,
+                    rb.bill_date.strftime("%d-%m-%Y") if rb.bill_date else "-",
+                    Paragraph(rb.customer_name or "-", cell_style),
+                    _fmt_rs(rbp.goods_sales),
+                    _fmt_rs(rbp.total_cost),
+                    _fmt_rs(-rbp.net_profit) if rbp.net_profit is not None else "Pending",
+                    "Deducted" if not rbp.is_excluded_from_totals else (rbp.exclusion_reason or "Pending"),
+                ]
+            )
+        net_after_returns = quantize_money(total_profit - ret_profit)
+        elements.append(Spacer(1, 8))
+        elements.append(Paragraph("Returns Summary", sec_style))
+        t_ret = Table(
+            ret_rows,
+            colWidths=[22 * mm, 21 * mm, 45 * mm, 24 * mm, 24 * mm, 24 * mm, 22 * mm],
+            repeatRows=1,
+        )
+        t_ret.setStyle(_table_style([3, 4, 5]))
+        elements.append(t_ret)
+        elements.append(Spacer(1, 4))
+        t_net = Table(
+            [
+                ["Sales Net Profit", "Returns Deducted", "Final Net Profit (After Returns)"],
+                [_fmt_rs(total_profit), f"- {_fmt_rs(ret_profit)}", _fmt_rs(net_after_returns)],
+            ],
+            colWidths=[60 * mm, 60 * mm, 62 * mm],
+        )
+        t_net.setStyle(_table_style([0, 1, 2]))
+        elements.append(t_net)
 
     doc.build(elements)
     return buf.getvalue()

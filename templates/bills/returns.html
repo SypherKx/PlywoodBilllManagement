@@ -1,0 +1,179 @@
+{% extends "bills/base.html" %}
+{% load indian_format %}
+{% block title %}Returns{% endblock %}
+{% block band_eyebrow %}{{ batch.label }} · {{ today_str }}{% endblock %}
+{% block band_title %}Return Bills{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Upload Return Bill PDF Card -->
+  <section class="card-flat p-5 sm:p-6">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+      <div>
+        <h2 class="text-[18px] font-bold text-heading">Upload Return Bill PDF</h2>
+        <p class="text-xs sm:text-sm text-muted">
+          Upload return invoices here. They are saved under the customer's name and automatically deducted in Day, Weekly, and Monthly profit reports.
+        </p>
+      </div>
+    </div>
+
+    <div id="return-dropzone"
+         class="border-2 border-dashed border-cardborder rounded-[12px] p-6 sm:p-8 text-center bg-tint/40 hover:bg-mint-50/40 hover:border-primary transition-colors cursor-pointer">
+      <input id="return-file-input" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
+      <p class="text-sm sm:text-base font-bold text-heading">Click or drag Return PDF files here</p>
+      <p class="text-xs text-muted mt-1">PDF only · Max {{ max_mb }} MB per file</p>
+      <button type="button" id="return-pick-btn" class="btn-primary mt-4 text-xs sm:text-sm">
+        Select Return PDF(s)
+      </button>
+    </div>
+
+    <div id="return-upload-list" class="mt-4 space-y-2"></div>
+  </section>
+
+  {% if is_master_admin and return_rows %}
+  <!-- Master Admin Return Summary -->
+  <section class="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
+    <div class="card-flat p-4">
+      <p class="text-xs font-bold uppercase tracking-wider text-muted">Return Sales (SP)</p>
+      <p class="text-xl font-bold text-heading mt-1">{{ total_return_sales|inr }}</p>
+    </div>
+    <div class="card-flat p-4">
+      <p class="text-xs font-bold uppercase tracking-wider text-muted">Return Cost (CP)</p>
+      <p class="text-xl font-bold text-heading mt-1">{{ total_return_cost|inr }}</p>
+    </div>
+    <div class="card-flat p-4 border-loss/40 bg-red-50/40">
+      <p class="text-xs font-bold uppercase tracking-wider text-loss">Profit Deducted (Returns)</p>
+      <p class="text-xl font-bold text-loss mt-1">- {{ total_return_profit|inr }}</p>
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Uploaded Return PDFs in Current Batch -->
+  {% if return_pdfs %}
+  <section class="card-flat p-5">
+    <h3 class="text-base font-bold text-heading mb-3">Return PDFs in {{ batch.label }}</h3>
+    <div class="divide-y divide-line">
+      {% for pdf in return_pdfs %}
+      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <p class="text-sm font-bold text-heading">{{ pdf.original_filename }}</p>
+          <p class="text-xs text-muted">
+            Status: <strong>{{ pdf.status|title }}</strong> · {{ pdf.page_count }} page(s)
+            {% if pdf.uploaded_by %} · By: <strong>{{ pdf.uploaded_by.username }}</strong>{% endif %}
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          {% if not is_master_admin %}
+          <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}" class="btn-primary text-xs py-2 px-3 min-h-[38px]">Enter Cost (CP)</a>
+          {% else %}
+          <a href="{% url 'review_page' %}?pdf_id={{ pdf.id }}" class="btn-outline text-xs">Review &amp; Verify</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- All Return Bills List -->
+  <section class="card-flat p-5">
+    <h3 class="text-[18px] font-bold text-heading mb-4">All Return Bills ({{ return_rows|length }})</h3>
+    {% if return_rows %}
+    <div class="divide-y divide-line">
+      {% for row in return_rows %}
+      <div class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-red-50 border border-loss text-loss text-[11px] font-bold uppercase">Return</span>
+            <span class="font-bold text-heading text-sm">EST. No. {{ row.bill.bill_number }}</span>
+            <span class="px-2 py-0.5 rounded text-[11px] font-bold {% if row.bill.status == 'Verified' %}bg-mint-100 text-forest{% else %}bg-amber-50 text-amber-800 border border-amber-200{% endif %}">
+              {{ row.bill.status }}
+            </span>
+          </div>
+          <p class="text-xs text-muted mt-1">
+            Customer: <strong>{{ row.bill.customer_name|default:"Walk-in / Unknown" }}</strong>
+            · Date: <strong>{% if row.bill.bill_date %}{{ row.bill.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %}</strong>
+            · PDF: {{ row.bill.source_file }}
+          </p>
+          {% if is_master_admin %}
+          <p class="text-xs text-body mt-1 tabular-nums">
+            Return SP: <strong>{{ row.profit.goods_sales|inr }}</strong>
+            · Return CP: <strong>{% if row.profit.total_cost is not None %}{{ row.profit.total_cost|inr }}{% else %}Pending{% endif %}</strong>
+            · Profit Impact: <strong class="text-loss">{% if row.profit.net_profit is not None %}- {{ row.profit.net_profit|inr }}{% else %}Pending{% endif %}</strong>
+          </p>
+          {% endif %}
+        </div>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          {% if not is_master_admin %}
+          <a href="{% url 'cost_entry_page' %}?pdf_id={{ row.bill.uploaded_pdf_id }}" class="btn-outline text-xs">Enter Cost</a>
+          {% else %}
+          <a href="{% url 'review_page' %}?mode=single&bill_id={{ row.bill.id }}&pdf_id={{ row.bill.uploaded_pdf_id }}" class="btn-outline text-xs">Verify Return</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-muted">No return bills uploaded yet.</p>
+    {% endif %}
+  </section>
+</div>
+
+<script>
+  (function () {
+    var dropzone = document.getElementById('return-dropzone');
+    var input = document.getElementById('return-file-input');
+    var pickBtn = document.getElementById('return-pick-btn');
+    var listEl = document.getElementById('return-upload-list');
+    if (!dropzone || !input) return;
+
+    function getCsrf() {
+      var m = document.cookie.match(/csrftoken=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    async function uploadFiles(files) {
+      for (var i = 0; i < files.length; i++) {
+        var file = files[i];
+        var row = document.createElement('div');
+        row.className = 'p-3 rounded-[8px] border border-cardborder bg-white text-xs font-semibold flex items-center justify-between gap-2';
+        row.innerHTML = '<span>' + file.name.replace(/</g, '&lt;') + '</span><span class="text-muted">Uploading...</span>';
+        listEl.prepend(row);
+
+        var fd = new FormData();
+        fd.append('file', file);
+        try {
+          var resp = await fetch('{% url "upload_return_pdf" %}', {
+            method: 'POST',
+            headers: { 'X-CSRFToken': getCsrf(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+          });
+          var data = await resp.json();
+          if (data.ok) {
+            row.className = 'p-3 rounded-[8px] border border-mint-200 bg-mint-50 text-forest text-xs font-semibold flex items-center justify-between gap-2';
+            row.innerHTML = '<span>' + data.filename + ' (' + (data.bills_created || 0) + ' return bill)</span><span>Uploaded &#10003;</span>';
+          } else {
+            row.className = 'p-3 rounded-[8px] border border-loss bg-red-50 text-loss text-xs font-semibold flex items-center justify-between gap-2';
+            row.innerHTML = '<span>' + (data.filename || file.name) + '</span><span>' + (data.error || 'Failed') + '</span>';
+          }
+        } catch (err) {
+          row.className = 'p-3 rounded-[8px] border border-loss bg-red-50 text-loss text-xs font-semibold';
+          row.textContent = file.name + ': Upload failed';
+        }
+      }
+      setTimeout(function () { window.location.reload(); }, 900);
+    }
+
+    pickBtn.addEventListener('click', function (e) { e.stopPropagation(); input.click(); });
+    dropzone.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () { if (input.files.length) uploadFiles(input.files); });
+    dropzone.addEventListener('dragover', function (e) { e.preventDefault(); dropzone.classList.add('border-primary'); });
+    dropzone.addEventListener('dragleave', function () { dropzone.classList.remove('border-primary'); });
+    dropzone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      dropzone.classList.remove('border-primary');
+      if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+    });
+  })();
+</script>
+{% endblock %}

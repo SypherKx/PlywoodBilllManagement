@@ -1,0 +1,86 @@
+{% extends "bills/base.html" %}
+{% load indian_format %}
+{% block title %}Customers{% endblock %}
+{% block band_eyebrow %}{{ total_customers }} Unique Customer{{ total_customers|pluralize }}{% endblock %}
+{% block band_title %}Customers{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="card-flat p-4 sm:p-5">
+    <form method="get" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h2 class="text-[18px] font-bold text-heading">Customer-wise Bills &amp; Returns</h2>
+        <p class="text-xs text-muted">Each unique customer with total bills and return bills under their name.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <input name="q" type="text" value="{{ q }}" placeholder="Search customer name..."
+               class="min-h-[42px] px-3 py-2 border border-cardborder rounded-[8px] bg-white text-sm w-full sm:w-64" />
+        <button type="submit" class="btn-primary text-xs py-2 px-4 min-h-[42px]">Search</button>
+        {% if q %}
+        <a href="{% url 'customers_page' %}" class="btn-outline text-xs py-2 px-3 min-h-[42px]">Clear</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+
+  {% if customers %}
+  <div class="space-y-3">
+    {% for cust in customers %}
+    <details class="card-flat overflow-hidden group">
+      <summary class="p-4 sm:p-5 cursor-pointer list-none flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-tint/40">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-heading break-words">{{ cust.name }}</h3>
+          {% if cust.mobile or cust.address %}
+          <p class="text-xs text-muted mt-0.5 truncate">
+            {% if cust.mobile %}{{ cust.mobile }}{% endif %}
+            {% if cust.mobile and cust.address %} · {% endif %}
+            {% if cust.address %}{{ cust.address }}{% endif %}
+          </p>
+          {% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0 tabular-nums">
+          <span class="px-3 py-1.5 rounded-[8px] bg-mint-50 border border-mint-200 text-forest text-xs font-bold">
+            Bills: {{ cust.sale_count }}
+          </span>
+          <span class="px-3 py-1.5 rounded-[8px] text-xs font-bold border {% if cust.return_count > 0 %}bg-red-50 border-loss text-loss{% else %}bg-tint border-cardborder text-muted{% endif %}">
+            Returns: {{ cust.return_count }}
+          </span>
+        </div>
+      </summary>
+
+      <div class="border-t border-line bg-tint/30 px-4 sm:px-5 py-3 divide-y divide-line">
+        {% for b in cust.bills %}
+        <div class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            {% if b.is_return %}
+            <span class="px-2 py-0.5 rounded bg-red-50 border border-loss text-loss font-bold uppercase">Return</span>
+            {% else %}
+            <span class="px-2 py-0.5 rounded bg-mint-100 text-forest font-bold uppercase">Bill</span>
+            {% endif %}
+            <strong class="text-heading">EST. No. {{ b.bill_number }}</strong>
+            <span class="text-muted">
+              Date: {% if b.bill_date %}{{ b.bill_date|date:"d-m-Y" }}{% else %}Unknown{% endif %}
+            </span>
+            <span class="px-2 py-0.5 rounded text-[11px] font-semibold {% if b.status == 'Verified' %}bg-mint-50 text-forest{% else %}bg-amber-50 text-amber-800{% endif %}">
+              {{ b.status }}
+            </span>
+          </div>
+          <div class="flex items-center gap-3 tabular-nums">
+            <span class="font-bold text-heading">{{ b.grand_total|inr }}</span>
+            {% if is_master_admin %}
+            <a href="{% url 'review_page' %}?mode=single&bill_id={{ b.id }}&pdf_id={{ b.uploaded_pdf_id }}" class="text-primary font-semibold hover:underline">View</a>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card-flat p-6 text-center text-sm text-muted">
+    No customers found{% if q %} matching "{{ q }}"{% endif %}.
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

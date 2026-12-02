@@ -54,6 +54,7 @@ class UploadedPdf(models.Model):
     storage_path = models.CharField(max_length=512, blank=True, default="")
     file_size_bytes = models.PositiveIntegerField()
     page_count = models.PositiveIntegerField(default=0)
+    is_return = models.BooleanField(default=False, db_index=True)
     status = models.CharField(max_length=32, choices=STATUS_CHOICES, default="queued", db_index=True)
     error_message = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -158,6 +159,7 @@ class Bill(models.Model):
     owner_confirmed = models.BooleanField(default=False)
 
     content_hash = models.CharField(max_length=64, db_index=True)
+    is_return = models.BooleanField(default=False, db_index=True)
     is_active = models.BooleanField(default=True, db_index=True)
     is_duplicate_conflict = models.BooleanField(default=False)
     duplicate_of = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True)
@@ -169,7 +171,7 @@ class Bill(models.Model):
         ordering = ["bill_date", "bill_number", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["bill_number", "financial_year"],
+                fields=["bill_number", "financial_year", "is_return"],
                 condition=Q(is_active=True),
                 name="uq_active_bill_number_fy",
             )

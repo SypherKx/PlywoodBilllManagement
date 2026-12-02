@@ -200,7 +200,11 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 pb-3 border-b border-line">
       <div>
         <h2 class="text-[18px] font-bold text-heading">Uploaded PDFs in This Batch ({{ pdfs|length }})</h2>
-        <p class="text-xs text-muted">Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · Files already ingested and parsed</p>
+        <p class="text-xs text-muted">
+          Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong>
+          · <span class="text-loss font-semibold">{{ employee_pending_count }} Pending CP</span>
+          · <span class="text-primary font-semibold">{{ employee_done_count }} Already CP Done</span>
+        </p>
       </div>
     </div>
     {% if pdfs %}
@@ -221,7 +225,13 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 text-sm font-semibold">
           {% if pdf.status == 'completed' %}
-            <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest text-xs">&#10003; Parsed</span>
+            {% if pdf.cp_done %}
+              <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest text-xs font-bold">&#10003; Already CP Done</span>
+            {% elif pdf.pending_cp_lines > 0 %}
+              <span class="px-2.5 py-1 rounded-[4px] bg-red-50 border border-loss/40 text-loss text-xs font-bold">{{ pdf.pending_cp_lines }} CP Pending</span>
+            {% else %}
+              <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest text-xs">&#10003; Parsed</span>
+            {% endif %}
           {% elif pdf.status == 'duplicate' %}
             <span class="px-2.5 py-1 rounded-[4px] bg-highlight text-heading text-xs">Duplicate</span>
           {% elif pdf.status == 'failed' %}
@@ -231,10 +241,17 @@
           {% endif %}
 
           {% if pdf.status == 'completed' %}
+            {% if pdf.cp_done %}
             <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"
-               class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-primary text-primary hover:bg-mint-50 text-xs font-semibold">
+               class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-cardborder text-muted hover:text-heading text-xs font-semibold">
+              View / Edit CP
+            </a>
+            {% else %}
+            <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"
+               class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-primary bg-primary text-white hover:bg-deep text-xs font-semibold">
               Enter Cost (CP) &rarr;
             </a>
+            {% endif %}
           {% endif %}
           <form method="post" action="{% url 'delete_uploaded_pdf' pdf.id %}"
                 onsubmit="return confirm('Remove {{ pdf.original_filename|escapejs }} and its bills from this batch?');">

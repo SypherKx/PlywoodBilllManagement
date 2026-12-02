@@ -414,6 +414,66 @@
     {% endfor %}
   </div>
 
+  {% if return_bills_count > 0 %}
+  <!-- Returns Deduction Box -->
+  <section class="card-flat p-5 border-2 border-loss/40 bg-red-50/30 space-y-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-red-200">
+      <div>
+        <h3 class="text-[18px] font-bold text-loss">Returns Summary ({{ return_bills_count }} Return{{ return_bills_count|pluralize }})</h3>
+        <p class="text-xs text-muted">Return bills are deducted from the net profit above.</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
+      <div class="p-3 rounded-[8px] bg-white border border-line">
+        <span class="text-[11px] font-bold uppercase text-muted block">Sales Profit</span>
+        <span class="text-base font-bold text-heading">{{ total_net_profit|inr }}</span>
+      </div>
+      <div class="p-3 rounded-[8px] bg-white border border-red-200">
+        <span class="text-[11px] font-bold uppercase text-loss block">Returns Deducted (SP {{ return_sales|inr }} / CP {{ return_cost|inr }})</span>
+        <span class="text-base font-bold text-loss">- {{ return_profit_deduction|inr }}</span>
+      </div>
+      <div class="p-3 rounded-[8px] bg-mint-50 border border-mint-200">
+        <span class="text-[11px] font-bold uppercase text-forest block">Net Profit After Returns</span>
+        <span class="text-lg font-bold {% if net_profit_after_returns < 0 %}text-loss{% else %}text-primary{% endif %}">{{ net_profit_after_returns|inr }}</span>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs sm:text-sm">
+        <thead>
+          <tr class="text-left text-xs text-muted uppercase border-b border-red-200">
+            <th class="py-2">Return Bill</th>
+            <th class="py-2">Customer</th>
+            <th class="py-2 text-right">Return SP</th>
+            <th class="py-2 text-right">Return CP</th>
+            <th class="py-2 text-right">Deducted</th>
+            <th class="py-2 text-center">Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-red-100 tabular-nums">
+          {% for rrow in return_rows %}
+          <tr>
+            <td class="py-2 font-bold text-heading">EST. No. {{ rrow.bill.bill_number }}</td>
+            <td class="py-2 text-body">{{ rrow.bill.customer_name|default:"-" }}</td>
+            <td class="py-2 text-right">{{ rrow.profit.goods_sales|inr }}</td>
+            <td class="py-2 text-right">{% if rrow.profit.total_cost is not None %}{{ rrow.profit.total_cost|inr }}{% else %}Pending{% endif %}</td>
+            <td class="py-2 text-right font-bold text-loss">{% if rrow.profit.net_profit is not None %}- {{ rrow.profit.net_profit|inr }}{% else %}Pending{% endif %}</td>
+            <td class="py-2 text-center">
+              {% if not rrow.profit.is_excluded_from_totals %}
+                <span class="px-2 py-0.5 rounded bg-red-100 text-loss text-xs font-bold">Deducted</span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-xs font-bold">{{ rrow.profit.exclusion_reason }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
   <!-- Bottom Completion & Next Actions Callout -->
   <div class="p-5 rounded-[12px] bg-forest text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
     <div>
