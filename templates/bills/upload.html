@@ -371,6 +371,12 @@
         } else {
           statusBadge.className = 'px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest';
           statusBadge.textContent = `OK: ${data.bills_created} bill(s) extracted`;
+          if (data.warning) {
+            const warnBadge = document.createElement('span');
+            warnBadge.className = 'px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-800 text-xs font-semibold';
+            warnBadge.textContent = data.warning;
+            statusWrap.appendChild(warnBadge);
+          }
         }
         const targetPdfId = (data.status === 'duplicate' && data.existing_pdf_id) ? data.existing_pdf_id : data.pdf_id;
         if (targetPdfId) {

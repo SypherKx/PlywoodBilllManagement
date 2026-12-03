@@ -174,6 +174,7 @@ def ingest_pdf_bytes(
 
     bills_created = 0
     skipped_duplicates = 0
+    skipped_messages: list[str] = []
     conflicts = 0
 
     with transaction.atomic():
@@ -304,7 +305,20 @@ def ingest_pdf_bytes(
                 if existing_active.content_hash == new_hash and (
                     existing_active.batch_id == batch.id or existing_active.owner_confirmed
                 ):
-                    # Identical duplicate within same batch or already verified earlier -> skip without re-verifying
+                    # Identical duplicate within same batch or already verified earlier -> skip without re-saving or manipulating numbers
+                    orig_date = (
+                        existing_active.bill_date.strftime("%d-%m-%Y")
+                        if existing_active.bill_date
+                        else existing_active.created_at.strftime("%d-%m-%Y")
+                    )
+                    if existing_active.owner_confirmed:
+                        skipped_messages.append(
+                            f"EST. No. {bill.bill_number} already uploaded & verified on {orig_date} — skipped"
+                        )
+                    else:
+                        skipped_messages.append(
+                            f"EST. No. {bill.bill_number} already in this batch — skipped"
+                        )
                     bill.delete()
                     skipped_duplicates += 1
                     continue
@@ -354,6 +368,19 @@ def ingest_pdf_bytes(
             validate_bill(bill, ledger_objs, pb.parse_warnings)
             bills_created += 1
 
+        if bills_created == 0 and skipped_duplicates > 0:
+            pdf_record.status = "duplicate"
+            pdf_record.error_message = " | ".join(skipped_messages) or "All bills in this PDF were already uploaded."
+            pdf_record.save(update_fields=["status", "error_message"])
+            return pdf_record, {
+                "status": "duplicate",
+                "message": pdf_record.error_message,
+                "bills_created": 0,
+                "skipped_duplicates": skipped_duplicates,
+                "conflicts": conflicts,
+                "ledger_rows": len(parsed.ledger_entries),
+            }
+
         pdf_record.status = "completed"
         pdf_record.save(update_fields=["status"])
 
@@ -361,6 +388,7 @@ def ingest_pdf_bytes(
         "status": "completed",
         "bills_created": bills_created,
         "skipped_duplicates": skipped_duplicates,
+        "warning": " | ".join(skipped_messages) if skipped_messages else "",
         "conflicts": conflicts,
         "ledger_rows": len(parsed.ledger_entries),
     }

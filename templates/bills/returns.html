@@ -179,8 +179,13 @@
           });
           var data = await resp.json();
           if (data.ok) {
-            row.className = 'p-3 rounded-[8px] border border-mint-200 bg-mint-50 text-forest text-xs font-semibold flex items-center justify-between gap-2';
-            row.innerHTML = '<span>' + data.filename + ' (' + (data.bills_created || 0) + ' return bill)</span><span>Uploaded &#10003;</span>';
+            if (data.status === 'duplicate') {
+              row.className = 'p-3 rounded-[8px] border border-amber-300 bg-amber-50 text-amber-900 text-xs font-semibold flex items-center justify-between gap-2';
+              row.innerHTML = '<span>' + (data.filename || file.name) + '</span><span>' + (data.message || 'Already uploaded') + '</span>';
+            } else {
+              row.className = 'p-3 rounded-[8px] border border-mint-200 bg-mint-50 text-forest text-xs font-semibold flex items-center justify-between gap-2';
+              row.innerHTML = '<span>' + data.filename + ' (' + (data.bills_created || 0) + ' return bill)' + (data.warning ? ' — ' + data.warning : '') + '</span><span>Uploaded &#10003;</span>';
+            }
           } else {
             row.className = 'p-3 rounded-[8px] border border-loss bg-red-50 text-loss text-xs font-semibold flex items-center justify-between gap-2';
             row.innerHTML = '<span>' + (data.filename || file.name) + '</span><span>' + (data.error || 'Failed') + '</span>';
