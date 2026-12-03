@@ -301,8 +301,10 @@ def ingest_pdf_bytes(
                 .first()
             )
             if existing_active is not None:
-                if existing_active.batch_id == batch.id and existing_active.content_hash == new_hash:
-                    # Identical duplicate within same batch -> delete newly created copy, do not double count
+                if existing_active.content_hash == new_hash and (
+                    existing_active.batch_id == batch.id or existing_active.owner_confirmed
+                ):
+                    # Identical duplicate within same batch or already verified earlier -> skip without re-verifying
                     bill.delete()
                     skipped_duplicates += 1
                     continue

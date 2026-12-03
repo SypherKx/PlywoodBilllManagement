@@ -206,6 +206,14 @@
           · <span class="text-primary font-semibold">{{ employee_done_count }} Already CP Done</span>
         </p>
       </div>
+      {% if employee_check_count > 0 and batch.id %}
+      <form method="post" action="{% url 'confirm_batch_cp' batch.id %}">
+        {% csrf_token %}
+        <button type="submit" class="btn-primary text-xs py-2 px-3 min-h-[38px]">
+          &#10003; Mark All Prefilled CP Done ({{ employee_check_count }})
+        </button>
+      </form>
+      {% endif %}
     </div>
     {% if pdfs %}
     <ul class="divide-y divide-line">

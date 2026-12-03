@@ -150,6 +150,20 @@
     {% endif %}
   </div>
 
+  {% if return_bills_count > 0 %}
+  <!-- Top Returns Impact Strip -->
+  <div class="card-flat p-4 border-2 border-loss/40 bg-red-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 tabular-nums">
+    <div class="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+      <span class="px-2.5 py-1 rounded bg-red-100 text-loss font-bold uppercase text-xs">Returns: {{ return_bills_count }}</span>
+      <span class="text-body">Return Deducted: <strong class="text-loss">- {{ return_profit_deduction|inr }}</strong></span>
+    </div>
+    <div class="text-sm sm:text-base font-bold">
+      Net Profit After Returns:
+      <span class="{% if net_profit_after_returns < 0 %}text-loss{% else %}text-primary{% endif %}">{{ net_profit_after_returns|inr }}</span>
+    </div>
+  </div>
+  {% endif %}
+
   <!-- Date-wise Profit Summary -->
   {% if date_summaries %}
   <div class="card-flat p-5">

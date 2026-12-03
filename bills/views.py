@@ -218,8 +218,10 @@ def toggle_employee_view(request: HttpRequest, user_id: int) -> HttpResponse:
     return redirect("upload_page")
 
 
-def _annotate_pdfs_cp_status(pdfs: list[UploadedPdf], batch: UploadBatch, is_return: bool = False) -> tuple[list[UploadedPdf], int, int]:
-    """Attach CP completion flags to PDFs and return (ordered_pdfs, pending_or_check_count, done_count)."""
+def _annotate_pdfs_cp_status(
+    pdfs: list[UploadedPdf], batch: UploadBatch, is_return: bool = False
+) -> tuple[list[UploadedPdf], int, int, int]:
+    """Attach CP completion flags to PDFs and return (ordered_pdfs, pending_or_check_count, check_count, done_count)."""
     if not batch.id or not pdfs:
         for p in pdfs:
             p.total_cp_lines = 0
@@ -227,7 +229,7 @@ def _annotate_pdfs_cp_status(pdfs: list[UploadedPdf], batch: UploadBatch, is_ret
             p.prefilled_cp_lines = 0
             p.cp_done = False
             p.cp_needs_check = False
-        return pdfs, len(pdfs), 0
+        return pdfs, len(pdfs), 0, 0
 
     emp_lines = BillLine.objects.filter(
         bill__batch=batch,
@@ -246,6 +248,7 @@ def _annotate_pdfs_cp_status(pdfs: list[UploadedPdf], batch: UploadBatch, is_ret
 
     pending_pdfs = []
     done_pdfs = []
+    check_count = 0
     for pdf_rec in pdfs:
         tot, pend, prefilled = pdf_line_stats.get(pdf_rec.id, [0, 0, 0])
         pdf_rec.total_cp_lines = tot
@@ -253,11 +256,13 @@ def _annotate_pdfs_cp_status(pdfs: list[UploadedPdf], batch: UploadBatch, is_ret
         pdf_rec.prefilled_cp_lines = prefilled
         pdf_rec.cp_done = tot > 0 and pend == 0 and prefilled == 0
         pdf_rec.cp_needs_check = tot > 0 and pend == 0 and prefilled > 0
+        if pdf_rec.cp_needs_check:
+            check_count += 1
         if pdf_rec.cp_done:
             done_pdfs.append(pdf_rec)
         else:
             pending_pdfs.append(pdf_rec)
-    return pending_pdfs + done_pdfs, len(pending_pdfs), len(done_pdfs)
+    return pending_pdfs + done_pdfs, len(pending_pdfs), check_count, len(done_pdfs)
 
 
 @login_required
@@ -271,10 +276,13 @@ def upload_page(request: HttpRequest) -> HttpResponse:
     admin_stats = None
     admin_pdf_rows = []
     employee_pending_count = 0
+    employee_check_count = 0
     employee_done_count = 0
 
     if not is_master_admin(request.user):
-        pdfs, employee_pending_count, employee_done_count = _annotate_pdfs_cp_status(pdfs, batch, is_return=False)
+        pdfs, employee_pending_count, employee_check_count, employee_done_count = _annotate_pdfs_cp_status(
+            pdfs, batch, is_return=False
+        )
 
     if is_master_admin(request.user):
         active_bills = (
@@ -361,6 +369,7 @@ def upload_page(request: HttpRequest) -> HttpResponse:
             "batch": batch,
             "pdfs": pdfs,
             "employee_pending_count": employee_pending_count,
+            "employee_check_count": employee_check_count,
             "employee_done_count": employee_done_count,
             "admin_stats": admin_stats,
             "admin_pdf_rows": admin_pdf_rows,
@@ -422,8 +431,9 @@ def returns_page(request: HttpRequest) -> HttpResponse:
         if batch.id
         else []
     )
+    return_check_count = 0
     if not is_master_admin(request.user):
-        return_pdfs, _, _ = _annotate_pdfs_cp_status(return_pdfs, batch, is_return=True)
+        return_pdfs, _, return_check_count, _ = _annotate_pdfs_cp_status(return_pdfs, batch, is_return=True)
     return_bills = list(
         Bill.objects.filter(is_return=True, is_active=True)
         .select_related("uploaded_pdf", "batch", "uploaded_pdf__uploaded_by")
@@ -451,6 +461,7 @@ def returns_page(request: HttpRequest) -> HttpResponse:
             "active_tab": "returns",
             "batch": batch,
             "return_pdfs": return_pdfs,
+            "return_check_count": return_check_count,
             "return_rows": return_rows,
             "total_return_sales": quantize_money(total_return_sales),
             "total_return_cost": quantize_money(total_return_cost),
@@ -978,7 +989,64 @@ def confirm_pdf_cp(request: HttpRequest, pdf_id: int) -> HttpResponse:
         bill__is_active=True,
     ).update(is_prefilled_cost=False)
     messages.success(request, f"Cost prices confirmed as Done for '{pdf_rec.original_filename}'.")
-    return redirect("upload_page")
+    return redirect("returns_page" if pdf_rec.is_return else "upload_page")
+
+
+@employee_required
+@require_POST
+def confirm_batch_cp(request: HttpRequest, batch_id: int) -> HttpResponse:
+    batch = get_object_or_404(UploadBatch, id=batch_id)
+    is_return = request.POST.get("is_return") == "1"
+    pdfs = list(batch.pdfs.filter(status="completed", is_return=is_return))
+    confirmed_count = 0
+    for pdf_rec in pdfs:
+        has_lines = BillLine.objects.filter(bill__uploaded_pdf=pdf_rec, bill__is_active=True).exists()
+        pending = BillLine.objects.filter(
+            bill__uploaded_pdf=pdf_rec, bill__is_active=True, cost_price_per_unit__isnull=True
+        ).count()
+        if has_lines and pending == 0:
+            updated = BillLine.objects.filter(
+                bill__uploaded_pdf=pdf_rec, bill__is_active=True, is_prefilled_cost=True
+            ).update(is_prefilled_cost=False)
+            if updated > 0:
+                confirmed_count += 1
+    if confirmed_count:
+        messages.success(request, f"Confirmed prefilled Cost Prices as Done for {confirmed_count} PDF(s).")
+    else:
+        messages.info(request, "No ready prefilled PDFs to confirm.")
+    return redirect("returns_page" if is_return else "upload_page")
+
+
+@master_admin_required
+@require_POST
+def verify_all_bills(request: HttpRequest) -> HttpResponse:
+    batch_id = request.POST.get("batch_id")
+    pdf_id = request.POST.get("pdf_id")
+    qs = Bill.objects.filter(is_active=True, is_duplicate_conflict=False).exclude(status="Verified")
+    if pdf_id:
+        qs = qs.filter(uploaded_pdf_id=pdf_id)
+    elif batch_id:
+        qs = qs.filter(batch_id=batch_id)
+    else:
+        return redirect("review_page")
+
+    verified_count = 0
+    with transaction.atomic():
+        for bill in qs.prefetch_related("lines"):
+            bill.owner_confirmed = True
+            bill.status = "Verified"
+            bill.review_reasons = []
+            bill.save(update_fields=["owner_confirmed", "status", "review_reasons"])
+            bill.lines.filter(needs_review=True).update(needs_review=False, review_reason="")
+            verified_count += 1
+
+    if verified_count:
+        messages.success(request, f"Verified {verified_count} bill(s) in bulk.")
+    else:
+        messages.info(request, "All non-conflict bills are already verified.")
+    if pdf_id:
+        return redirect(f"/review/?mode=batch&pdf_id={pdf_id}")
+    return redirect("review_page")
 
 
 @employee_required

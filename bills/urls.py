@@ -16,10 +16,12 @@ urlpatterns = [
     path("review/", views.review_page, name="review_page"),
     path("bills/<int:bill_id>/page/<int:page_num>.png", views.render_pdf_page_png, name="render_pdf_page_png"),
     path("bills/<int:bill_id>/save/", views.save_bill_review, name="save_bill_review"),
+    path("bills/verify-all/", views.verify_all_bills, name="verify_all_bills"),
     path("bills/<int:bill_id>/resolve-duplicate/", views.resolve_duplicate_conflict, name="resolve_duplicate"),
 
     path("cost/", views.cost_entry_page, name="cost_entry_page"),
     path("cost/confirm-pdf/<int:pdf_id>/", views.confirm_pdf_cp, name="confirm_pdf_cp"),
+    path("cost/confirm-batch/<int:batch_id>/", views.confirm_batch_cp, name="confirm_batch_cp"),
     path("lines/<int:line_id>/cost/", views.save_line_cost, name="save_line_cost"),
     path("bills/<int:bill_id>/freight-cost/", views.save_freight_cost, name="save_freight_cost"),
     path("products/link-alias/", views.link_product_alias, name="link_product_alias"),

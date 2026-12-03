@@ -146,6 +146,20 @@
           Bills below are not yet verified or have conflicts. Verify each bill to move it out of this section.
         </p>
       </div>
+      {% if batch.id %}
+      <form method="post" action="{% url 'verify_all_bills' %}"
+            onsubmit="return confirm('Mark all non-conflict bills in this view as Verified?');">
+        {% csrf_token %}
+        {% if selected_pdf %}
+        <input type="hidden" name="pdf_id" value="{{ selected_pdf.id }}" />
+        {% else %}
+        <input type="hidden" name="batch_id" value="{{ batch.id }}" />
+        {% endif %}
+        <button type="submit" class="btn-primary text-xs py-2 px-3 min-h-[38px] shrink-0">
+          &#10003; Verify All Bills
+        </button>
+      </form>
+      {% endif %}
     </div>
     <div class="divide-y divide-red-200">
       {% for uc in unverified_cards %}

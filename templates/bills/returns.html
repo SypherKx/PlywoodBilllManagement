@@ -51,7 +51,18 @@
   <!-- Uploaded Return PDFs in Current Batch -->
   {% if return_pdfs %}
   <section class="card-flat p-5">
-    <h3 class="text-base font-bold text-heading mb-3">Return PDFs in {{ batch.label }}</h3>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+      <h3 class="text-base font-bold text-heading">Return PDFs in {{ batch.label }}</h3>
+      {% if not is_master_admin and return_check_count > 0 and batch.id %}
+      <form method="post" action="{% url 'confirm_batch_cp' batch.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="is_return" value="1" />
+        <button type="submit" class="btn-primary text-xs py-2 px-3 min-h-[38px]">
+          &#10003; Mark All Prefilled CP Done ({{ return_check_count }})
+        </button>
+      </form>
+      {% endif %}
+    </div>
     <div class="divide-y divide-line">
       {% for pdf in return_pdfs %}
       <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
