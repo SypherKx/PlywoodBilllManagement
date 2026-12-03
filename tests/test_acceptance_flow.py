@@ -116,10 +116,17 @@ def test_synthetic_end_to_end_profit_and_duplicate_rules(tmp_path, settings):
     assert sum((b.grand_total for b in bills), Decimal("0.00")) == Decimal("51657.00")
 
     b394, b401, b415 = bills
-    assert b394.status == "Verified"
-    assert b415.status == "Verified"
-    # 401 has truncated descriptions so it is flagged Needs Review until confirmed
+    assert b394.status == "Needs Review"
+    assert b415.status == "Needs Review"
     assert b401.status == "Needs Review"
+
+    # Simulate Master Admin verifying clean bills 394 and 415
+    from bills.services.validator import validate_bill
+    for b in (b394, b415):
+        b.owner_confirmed = True
+        b.save(update_fields=["owner_confirmed"])
+        validate_bill(b, list(pdf_rec.ledger_entries.all()))
+        assert b.status == "Verified"
 
     # Enter dummy CP 500.00 on 394 and 415, freight cost blank
     for b in (b394, b415):

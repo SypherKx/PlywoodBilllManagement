@@ -139,7 +139,16 @@ def test_employee_vs_master_admin_access_and_filters(client, tmp_path, settings)
     assert hub_pdf_dl.status_code == 200
     assert hub_pdf_dl["Content-Type"] == "application/pdf"
     assert hub_pdf_dl.content.startswith(b"%PDF")
-    month_resp = client.get("/reports/?period=month&month=2026-10")
+    # Verify clean bills 394 and 415 as Master Admin
+    b415 = Bill.objects.get(bill_number="415")
+    for b in (b394, b415):
+        b.owner_confirmed = True
+        b.status = "Verified"
+        b.save(update_fields=["owner_confirmed", "status"])
+
+    from django.utils import timezone
+    cur_month = timezone.localdate().strftime("%Y-%m")
+    month_resp = client.get(f"/reports/?period=month&month={cur_month}")
     assert month_resp.status_code == 200
     assert b"8,714.88" in month_resp.content
     assert b"715.00" in month_resp.content
