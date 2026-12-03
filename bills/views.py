@@ -218,6 +218,48 @@ def toggle_employee_view(request: HttpRequest, user_id: int) -> HttpResponse:
     return redirect("upload_page")
 
 
+def _annotate_pdfs_cp_status(pdfs: list[UploadedPdf], batch: UploadBatch, is_return: bool = False) -> tuple[list[UploadedPdf], int, int]:
+    """Attach CP completion flags to PDFs and return (ordered_pdfs, pending_or_check_count, done_count)."""
+    if not batch.id or not pdfs:
+        for p in pdfs:
+            p.total_cp_lines = 0
+            p.pending_cp_lines = 0
+            p.prefilled_cp_lines = 0
+            p.cp_done = False
+            p.cp_needs_check = False
+        return pdfs, len(pdfs), 0
+
+    emp_lines = BillLine.objects.filter(
+        bill__batch=batch,
+        bill__is_active=True,
+        bill__is_return=is_return,
+    ).values("bill__uploaded_pdf_id", "cost_price_per_unit", "is_prefilled_cost")
+    pdf_line_stats: dict[int, list[int]] = {}
+    for row in emp_lines:
+        pid = row["bill__uploaded_pdf_id"]
+        st = pdf_line_stats.setdefault(pid, [0, 0, 0])
+        st[0] += 1
+        if row["cost_price_per_unit"] is None:
+            st[1] += 1
+        elif row["is_prefilled_cost"]:
+            st[2] += 1
+
+    pending_pdfs = []
+    done_pdfs = []
+    for pdf_rec in pdfs:
+        tot, pend, prefilled = pdf_line_stats.get(pdf_rec.id, [0, 0, 0])
+        pdf_rec.total_cp_lines = tot
+        pdf_rec.pending_cp_lines = pend
+        pdf_rec.prefilled_cp_lines = prefilled
+        pdf_rec.cp_done = tot > 0 and pend == 0 and prefilled == 0
+        pdf_rec.cp_needs_check = tot > 0 and pend == 0 and prefilled > 0
+        if pdf_rec.cp_done:
+            done_pdfs.append(pdf_rec)
+        else:
+            pending_pdfs.append(pdf_rec)
+    return pending_pdfs + done_pdfs, len(pending_pdfs), len(done_pdfs)
+
+
 @login_required
 def upload_page(request: HttpRequest) -> HttpResponse:
     batch = _display_batch_or_placeholder(request)
@@ -228,39 +270,11 @@ def upload_page(request: HttpRequest) -> HttpResponse:
     )
     admin_stats = None
     admin_pdf_rows = []
-    employee_pending_pdfs = []
-    employee_done_pdfs = []
-    employee_check_count = 0
+    employee_pending_count = 0
+    employee_done_count = 0
 
     if not is_master_admin(request.user):
-        emp_lines = BillLine.objects.filter(
-            bill__batch=batch,
-            bill__is_active=True,
-            bill__is_return=False,
-        ).values("bill__uploaded_pdf_id", "cost_price_per_unit", "is_prefilled_cost")
-        pdf_line_stats: dict[int, list[int]] = {}
-        for row in emp_lines:
-            pid = row["bill__uploaded_pdf_id"]
-            st = pdf_line_stats.setdefault(pid, [0, 0, 0])  # [total_lines, pending_lines, prefilled_lines]
-            st[0] += 1
-            if row["cost_price_per_unit"] is None:
-                st[1] += 1
-            elif row["is_prefilled_cost"]:
-                st[2] += 1
-        for pdf_rec in pdfs:
-            tot, pend, prefilled = pdf_line_stats.get(pdf_rec.id, [0, 0, 0])
-            pdf_rec.total_cp_lines = tot
-            pdf_rec.pending_cp_lines = pend
-            pdf_rec.prefilled_cp_lines = prefilled
-            pdf_rec.cp_done = tot > 0 and pend == 0 and prefilled == 0
-            pdf_rec.cp_needs_check = tot > 0 and pend == 0 and prefilled > 0
-            if pdf_rec.cp_needs_check:
-                employee_check_count += 1
-            if pdf_rec.cp_done:
-                employee_done_pdfs.append(pdf_rec)
-            else:
-                employee_pending_pdfs.append(pdf_rec)
-        pdfs = employee_pending_pdfs + employee_done_pdfs
+        pdfs, employee_pending_count, employee_done_count = _annotate_pdfs_cp_status(pdfs, batch, is_return=False)
 
     if is_master_admin(request.user):
         active_bills = (
@@ -346,9 +360,8 @@ def upload_page(request: HttpRequest) -> HttpResponse:
             "active_tab": "upload",
             "batch": batch,
             "pdfs": pdfs,
-            "employee_pending_count": len(employee_pending_pdfs),
-            "employee_check_count": employee_check_count,
-            "employee_done_count": len(employee_done_pdfs),
+            "employee_pending_count": employee_pending_count,
+            "employee_done_count": employee_done_count,
             "admin_stats": admin_stats,
             "admin_pdf_rows": admin_pdf_rows,
             "today_str": timezone.localdate().strftime("%d %b %Y"),
@@ -409,6 +422,8 @@ def returns_page(request: HttpRequest) -> HttpResponse:
         if batch.id
         else []
     )
+    if not is_master_admin(request.user):
+        return_pdfs, _, _ = _annotate_pdfs_cp_status(return_pdfs, batch, is_return=True)
     return_bills = list(
         Bill.objects.filter(is_return=True, is_active=True)
         .select_related("uploaded_pdf", "batch", "uploaded_pdf__uploaded_by")
@@ -900,10 +915,8 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
     bill_cards = []
     total_lines_count = 0
     entered_lines_count = 0
-    sale_bills = [b for b in bills if not b.is_return]
-    return_bills = [b for b in bills if b.is_return]
 
-    for bill in sale_bills:
+    for bill in bills:
         p = compute_bill_profit(bill)
         lines_data = []
         for ln in bill.lines.all():
@@ -1440,7 +1453,7 @@ def _build_reports_hub_context(request: HttpRequest) -> dict:
         else:
             yr, mo = today.year, today.month
         month_str = f"{yr:04d}-{mo:02d}"
-        bills_qs = bills_qs.filter(bill_date__year=yr, bill_date__month=mo)
+        bills_qs = bills_qs.filter(batch__upload_date__year=yr, batch__upload_date__month=mo)
         title_label = f"Monthly Report — {datetime(yr, mo, 1).strftime('%B %Y')}"
     else:
         title_label = "All Bills — Search"

@@ -62,12 +62,30 @@
             {% if pdf.uploaded_by %} · By: <strong>{{ pdf.uploaded_by.username }}</strong>{% endif %}
           </p>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           {% if not is_master_admin %}
-          <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}" class="btn-primary text-xs py-2 px-3 min-h-[38px]">Enter Cost (CP)</a>
+            {% if pdf.cp_done %}
+              <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest text-xs font-bold">&#10003; Already CP Done</span>
+              <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}" class="btn-outline text-xs py-1.5 px-3 min-h-[38px]">View / Edit CP</a>
+            {% elif pdf.cp_needs_check %}
+              <span class="px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold">Prefilled &mdash; Check &amp; Done</span>
+              <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}" class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-bold">Check &amp; Mark Done &rarr;</a>
+            {% else %}
+              {% if pdf.pending_cp_lines > 0 %}
+              <span class="px-2.5 py-1 rounded-[4px] bg-red-50 border border-loss/40 text-loss text-xs font-bold">{{ pdf.pending_cp_lines }} CP Pending</span>
+              {% endif %}
+              <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}" class="btn-primary text-xs py-2 px-3 min-h-[38px]">Enter Cost (CP) &rarr;</a>
+            {% endif %}
           {% else %}
           <a href="{% url 'review_page' %}?pdf_id={{ pdf.id }}" class="btn-outline text-xs">Review &amp; Verify</a>
           {% endif %}
+          <form method="post" action="{% url 'delete_uploaded_pdf' pdf.id %}"
+                onsubmit="return confirm('Remove {{ pdf.original_filename|escapejs }} and its return bills from this batch?');">
+            {% csrf_token %}
+            <button type="submit" class="px-2.5 py-1.5 min-h-[38px] rounded-[6px] border border-cardborder text-muted hover:text-loss hover:border-loss text-xs font-semibold">
+              Remove
+            </button>
+          </form>
         </div>
       </div>
       {% endfor %}
