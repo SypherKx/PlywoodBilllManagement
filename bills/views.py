@@ -230,25 +230,32 @@ def upload_page(request: HttpRequest) -> HttpResponse:
     admin_pdf_rows = []
     employee_pending_pdfs = []
     employee_done_pdfs = []
+    employee_check_count = 0
 
     if not is_master_admin(request.user):
         emp_lines = BillLine.objects.filter(
             bill__batch=batch,
             bill__is_active=True,
             bill__is_return=False,
-        ).values("bill__uploaded_pdf_id", "cost_price_per_unit")
+        ).values("bill__uploaded_pdf_id", "cost_price_per_unit", "is_prefilled_cost")
         pdf_line_stats: dict[int, list[int]] = {}
         for row in emp_lines:
             pid = row["bill__uploaded_pdf_id"]
-            st = pdf_line_stats.setdefault(pid, [0, 0])  # [total_lines, pending_lines]
+            st = pdf_line_stats.setdefault(pid, [0, 0, 0])  # [total_lines, pending_lines, prefilled_lines]
             st[0] += 1
             if row["cost_price_per_unit"] is None:
                 st[1] += 1
+            elif row["is_prefilled_cost"]:
+                st[2] += 1
         for pdf_rec in pdfs:
-            tot, pend = pdf_line_stats.get(pdf_rec.id, [0, 0])
+            tot, pend, prefilled = pdf_line_stats.get(pdf_rec.id, [0, 0, 0])
             pdf_rec.total_cp_lines = tot
             pdf_rec.pending_cp_lines = pend
-            pdf_rec.cp_done = tot > 0 and pend == 0
+            pdf_rec.prefilled_cp_lines = prefilled
+            pdf_rec.cp_done = tot > 0 and pend == 0 and prefilled == 0
+            pdf_rec.cp_needs_check = tot > 0 and pend == 0 and prefilled > 0
+            if pdf_rec.cp_needs_check:
+                employee_check_count += 1
             if pdf_rec.cp_done:
                 employee_done_pdfs.append(pdf_rec)
             else:
@@ -340,6 +347,7 @@ def upload_page(request: HttpRequest) -> HttpResponse:
             "batch": batch,
             "pdfs": pdfs,
             "employee_pending_count": len(employee_pending_pdfs),
+            "employee_check_count": employee_check_count,
             "employee_done_count": len(employee_done_pdfs),
             "admin_stats": admin_stats,
             "admin_pdf_rows": admin_pdf_rows,
@@ -915,6 +923,9 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
 
     progress_pct = int(round((entered_lines_count / total_lines_count) * 100)) if total_lines_count > 0 else 0
     all_costs_entered = (entered_lines_count >= total_lines_count and total_lines_count > 0)
+    prefilled_lines_count = sum(
+        1 for b in bills for ln in b.lines.all() if ln.cost_price_per_unit is not None and ln.is_prefilled_cost
+    )
 
     return render(
         request,
@@ -928,11 +939,33 @@ def cost_entry_page(request: HttpRequest) -> HttpResponse:
             "bill_cards": bill_cards,
             "total_lines_count": total_lines_count,
             "entered_lines_count": entered_lines_count,
+            "prefilled_lines_count": prefilled_lines_count,
             "progress_pct": progress_pct,
             "all_costs_entered": all_costs_entered,
             "today_str": batch.upload_date.strftime("%d %b %Y"),
         },
     )
+
+
+@employee_required
+@require_POST
+def confirm_pdf_cp(request: HttpRequest, pdf_id: int) -> HttpResponse:
+    pdf_rec = get_object_or_404(UploadedPdf, id=pdf_id)
+    pending = BillLine.objects.filter(
+        bill__uploaded_pdf=pdf_rec,
+        bill__is_active=True,
+        cost_price_per_unit__isnull=True,
+    ).count()
+    if pending > 0:
+        messages.error(request, f"{pending} item(s) still need a Cost Price before marking Done.")
+        return redirect(f"/cost/?pdf_id={pdf_rec.id}")
+
+    BillLine.objects.filter(
+        bill__uploaded_pdf=pdf_rec,
+        bill__is_active=True,
+    ).update(is_prefilled_cost=False)
+    messages.success(request, f"Cost prices confirmed as Done for '{pdf_rec.original_filename}'.")
+    return redirect("upload_page")
 
 
 @employee_required

@@ -202,7 +202,7 @@
         <h2 class="text-[18px] font-bold text-heading">Uploaded PDFs in This Batch ({{ pdfs|length }})</h2>
         <p class="text-xs text-muted">
           Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong>
-          · <span class="text-loss font-semibold">{{ employee_pending_count }} Pending CP</span>
+          · <span class="text-loss font-semibold">{{ employee_pending_count }} Pending / To Check</span>
           · <span class="text-primary font-semibold">{{ employee_done_count }} Already CP Done</span>
         </p>
       </div>
@@ -227,6 +227,8 @@
           {% if pdf.status == 'completed' %}
             {% if pdf.cp_done %}
               <span class="px-2.5 py-1 rounded-[4px] bg-mint-100 text-forest text-xs font-bold">&#10003; Already CP Done</span>
+            {% elif pdf.cp_needs_check %}
+              <span class="px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold">Prefilled &mdash; Check &amp; Done</span>
             {% elif pdf.pending_cp_lines > 0 %}
               <span class="px-2.5 py-1 rounded-[4px] bg-red-50 border border-loss/40 text-loss text-xs font-bold">{{ pdf.pending_cp_lines }} CP Pending</span>
             {% else %}
@@ -245,6 +247,11 @@
             <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"
                class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-cardborder text-muted hover:text-heading text-xs font-semibold">
               View / Edit CP
+            </a>
+            {% elif pdf.cp_needs_check %}
+            <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"
+               class="px-3 py-1.5 min-h-[38px] inline-flex items-center rounded-[6px] border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-bold">
+              Check &amp; Mark Done &rarr;
             </a>
             {% else %}
             <a href="{% url 'cost_entry_page' %}?pdf_id={{ pdf.id }}"

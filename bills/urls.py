@@ -19,6 +19,7 @@ urlpatterns = [
     path("bills/<int:bill_id>/resolve-duplicate/", views.resolve_duplicate_conflict, name="resolve_duplicate"),
 
     path("cost/", views.cost_entry_page, name="cost_entry_page"),
+    path("cost/confirm-pdf/<int:pdf_id>/", views.confirm_pdf_cp, name="confirm_pdf_cp"),
     path("lines/<int:line_id>/cost/", views.save_line_cost, name="save_line_cost"),
     path("bills/<int:bill_id>/freight-cost/", views.save_freight_cost, name="save_freight_cost"),
     path("products/link-alias/", views.link_product_alias, name="link_product_alias"),

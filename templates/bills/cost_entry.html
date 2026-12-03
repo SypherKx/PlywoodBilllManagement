@@ -55,6 +55,25 @@
     {% endif %}
   </div>
 
+  {% if not is_master_admin and selected_pdf and all_costs_entered and prefilled_lines_count > 0 %}
+  <div class="card-flat p-4 sm:p-5 border-2 border-amber-400 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div>
+      <p class="text-sm font-bold text-amber-900">
+        {{ prefilled_lines_count }} item{{ prefilled_lines_count|pluralize }} auto-filled from last cost &mdash; please check &amp; confirm
+      </p>
+      <p class="text-xs text-amber-800 mt-0.5">
+        Review the prefilled Cost Prices below. Once checked, click <strong>Confirm &amp; Mark CP Done</strong>.
+      </p>
+    </div>
+    <form method="post" action="{% url 'confirm_pdf_cp' selected_pdf.id %}" class="shrink-0">
+      {% csrf_token %}
+      <button type="submit" class="btn-primary text-xs sm:text-sm w-full sm:w-auto">
+        &#10003; Confirm &amp; Mark CP Done
+      </button>
+    </form>
+  </div>
+  {% endif %}
+
   {% if batch_pdfs %}
   <div class="card-flat p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <form method="get" class="inline-flex flex-wrap items-center gap-2">
