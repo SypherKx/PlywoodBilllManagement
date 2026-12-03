@@ -124,11 +124,21 @@
         {{ total_net_profit|inr }}
       </span>
       <span class="text-xs text-mint-200 block mt-1">All {{ included_count }} bills finalized</span>
+      {% if return_bills_count > 0 %}
+      <span class="text-xs text-red-200 font-semibold block mt-1.5 pt-1.5 border-t border-white/20">
+        Returns ({{ return_bills_count }}): - {{ return_profit_deduction|inr }} &middot; After Returns: <strong class="text-white">{{ net_profit_after_returns|inr }}</strong>
+      </span>
+      {% endif %}
     </div>
     {% else %}
     <div class="card-flat p-5 border-loss bg-red-50/40">
       <span class="text-xs font-semibold uppercase tracking-wider text-loss block mb-1">Partial Profit (Pending)</span>
       <span class="text-[28px] font-bold text-heading tabular-nums">{{ total_net_profit|inr }}</span>
+      {% if return_bills_count > 0 %}
+      <span class="text-xs text-loss font-semibold block mt-1">
+        Returns ({{ return_bills_count }}): - {{ return_profit_deduction|inr }} &middot; After Returns: <strong>{{ net_profit_after_returns|inr }}</strong>
+      </span>
+      {% endif %}
       <span class="text-xs font-semibold text-loss block mt-1">
         {{ excluded_count }} bill(s) excluded (Pending cost or Needs Review)
       </span>
@@ -151,20 +161,6 @@
     </div>
     {% endif %}
   </div>
-
-  {% if return_bills_count > 0 %}
-  <!-- Corner / Top Returns Impact Strip -->
-  <div class="card-flat p-4 border-2 border-loss/40 bg-red-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 tabular-nums">
-    <div class="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
-      <span class="px-2.5 py-1 rounded bg-red-100 text-loss font-bold uppercase text-xs">Returns: {{ return_bills_count }}</span>
-      <span class="text-body">Return Deducted: <strong class="text-loss">- {{ return_profit_deduction|inr }}</strong></span>
-    </div>
-    <div class="text-sm sm:text-base font-bold">
-      Net Profit After Returns:
-      <span class="{% if net_profit_after_returns < 0 %}text-loss{% else %}text-primary{% endif %}">{{ net_profit_after_returns|inr }}</span>
-    </div>
-  </div>
-  {% endif %}
 
   <!-- PDF-wise / Person-wise Profit Summary -->
   {% if pdf_summaries %}
