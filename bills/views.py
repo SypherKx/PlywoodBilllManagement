@@ -699,6 +699,20 @@ def review_page(request: HttpRequest) -> HttpResponse:
     review_total_sp = quantize_money(sum((c["total_sp"] for c in all_cards), Decimal("0.00")))
     review_total_cp = quantize_money(sum((c["total_cp"] for c in all_cards), Decimal("0.00")))
     review_pending_cp_count = sum(c["pending_cp_count"] for c in all_cards)
+    review_total_net_profit = quantize_money(
+        sum(
+            (c["profit"].net_profit for c in all_cards if not c["profit"].is_pending and c["profit"].net_profit is not None),
+            Decimal("0.00"),
+        )
+    )
+    review_finalized_sp = quantize_money(
+        sum((c["total_sp"] for c in all_cards if not c["profit"].is_pending), Decimal("0.00"))
+    )
+    review_profit_margin = (
+        quantize_money((review_total_net_profit / review_finalized_sp) * Decimal("100"))
+        if review_finalized_sp > Decimal("0.00")
+        else Decimal("0.00")
+    )
 
     bills = all_bills
     cards = all_cards
@@ -747,6 +761,8 @@ def review_page(request: HttpRequest) -> HttpResponse:
             "review_total_sp": review_total_sp,
             "review_total_cp": review_total_cp,
             "review_pending_cp_count": review_pending_cp_count,
+            "review_total_net_profit": review_total_net_profit,
+            "review_profit_margin": review_profit_margin,
             "mode": mode,
             "selected_bill": selected_bill,
             "current_index": current_index + 1,
@@ -1376,7 +1392,7 @@ def _summarize_bills(
     verified_bills_count = sum(1 for b in sale_bills if b.status == "Verified" and not b.is_duplicate_conflict)
     costed_items_count = sum(1 for it in all_items if not it["profit"].is_pending)
     overall_margin = (
-        quantize_money((total_goods_profit / total_goods_sales) * Decimal("100"))
+        quantize_money((total_net_profit / total_goods_sales) * Decimal("100"))
         if total_goods_sales > Decimal("0.00")
         else Decimal("0.00")
     )

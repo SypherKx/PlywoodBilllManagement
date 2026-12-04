@@ -110,11 +110,11 @@ def compute_bill_profit(bill: Bill) -> BillProfitResult:
     else:
         computed_total_cost = quantize_money(total_cost)
         computed_goods_profit = quantize_money(goods_profit)
+        net_profit = quantize_money(computed_goods_profit + round_off + freight_term)
         if goods_sales > Decimal("0.00"):
-            margin_pct = quantize_money((computed_goods_profit / goods_sales) * Decimal("100"))
+            margin_pct = quantize_money((net_profit / goods_sales) * Decimal("100"))
         else:
             margin_pct = Decimal("0.00")
-        net_profit = quantize_money(computed_goods_profit + round_off + freight_term)
         if net_profit < Decimal("0.00"):
             has_loss = True
 
