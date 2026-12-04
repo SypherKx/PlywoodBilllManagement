@@ -96,7 +96,7 @@
       <div>
         <h2 class="text-[18px] font-bold text-heading">Unverified PDFs ({{ unverified_pdfs|length }})</h2>
         <p class="text-xs text-muted">
-          Batch Date: <strong>{{ batch.upload_date|date:"d-m-Y" }}</strong> · Click a PDF to open and verify its bills. Verified PDFs automatically leave this list.
+          All pending dates · Click a PDF to open and verify its bills in its own batch. Verified PDFs automatically leave this list.
         </p>
       </div>
     </div>
@@ -112,12 +112,13 @@
           <div>
             <p class="font-bold text-heading text-sm">{{ item.pdf.original_filename }}</p>
             <p class="text-xs text-muted mt-0.5">
-              {{ item.unverified_count }} of {{ item.total_bills }} bill{{ item.total_bills|pluralize }} unverified
+              Batch: <strong>{{ item.pdf.batch.upload_date|date:"d-m-Y" }}</strong> ({{ item.pdf.batch.label }})
+              · {{ item.unverified_count }} of {{ item.total_bills }} bill{{ item.total_bills|pluralize }} unverified
               {% if item.pdf.uploaded_by %} · Employee: <strong>{{ item.pdf.uploaded_by.username }}</strong>{% endif %}
             </p>
           </div>
         </div>
-        <a href="?filter=unverified&pdf_id={{ item.pdf.id }}"
+        <a href="?filter=unverified&batch_id={{ item.pdf.batch_id }}&pdf_id={{ item.pdf.id }}"
            class="btn-outline text-xs border-loss text-loss hover:bg-red-50 shrink-0 w-full sm:w-auto text-center">
           Open PDF to Verify &rarr;
         </a>

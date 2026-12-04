@@ -1,5 +1,6 @@
+from django.db.models import Q
 from django.utils import timezone
-from bills.models import BillLine, ShowroomSetting, UploadBatch
+from bills.models import Bill, BillLine, ShowroomSetting, UploadBatch
 from bills.roles import is_master_admin
 
 
@@ -40,13 +41,17 @@ def showroom_context(request):
             flow_stats["pdf_count"] = batch.pdfs.filter(status="completed").count()
             active_bills = batch.bills.filter(is_active=True)
             flow_stats["bill_count"] = active_bills.count()
-            flow_stats["needs_review_count"] = active_bills.filter(status="Needs Review").count()
 
             lines_qs = BillLine.objects.filter(bill__batch=batch, bill__is_active=True)
             flow_stats["total_lines_count"] = lines_qs.count()
             flow_stats["pending_cost_count"] = lines_qs.filter(cost_price_per_unit__isnull=True).count()
             flow_stats["entered_cost_count"] = lines_qs.filter(cost_price_per_unit__isnull=False).count()
 
+        flow_stats["needs_review_count"] = (
+            Bill.objects.filter(Q(is_active=True) | Q(is_duplicate_conflict=True))
+            .filter(Q(status="Needs Review") | Q(is_duplicate_conflict=True))
+            .count()
+        )
         flow_stats["selected_pdf_id"] = request.session.get("selected_pdf_id")
 
     if setting is None:

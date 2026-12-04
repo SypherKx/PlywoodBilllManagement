@@ -628,7 +628,17 @@ def _build_review_card(bill: Bill) -> dict:
 
 @master_admin_required
 def review_page(request: HttpRequest) -> HttpResponse:
-    batch = _display_batch_or_placeholder(request)
+    explicit_pdf_id = request.GET.get("pdf_id", "").strip()
+    if explicit_pdf_id.isdigit() and "batch_id" not in request.GET:
+        target_pdf = UploadedPdf.objects.select_related("batch").filter(id=int(explicit_pdf_id)).first()
+        if target_pdf and target_pdf.batch:
+            batch = target_pdf.batch
+            request.session["active_batch_id"] = batch.id
+        else:
+            batch = _display_batch_or_placeholder(request)
+    else:
+        batch = _display_batch_or_placeholder(request)
+
     batch_pdfs = list(batch.pdfs.filter(status="completed").order_by("-id")) if batch.id else []
     filter_mode = request.GET.get("filter", "").strip()
     active_tab = "unverified" if filter_mode == "unverified" else "review"
@@ -642,8 +652,14 @@ def review_page(request: HttpRequest) -> HttpResponse:
 
     unverified_pdfs = []
     if filter_mode == "unverified":
-        for p in batch_pdfs:
-            p_bills = list(p.bills.filter(is_active=True))
+        all_completed_pdfs = (
+            UploadedPdf.objects.filter(status="completed")
+            .select_related("batch", "uploaded_by")
+            .prefetch_related("bills")
+            .order_by("-batch__upload_date", "-id")
+        )
+        for p in all_completed_pdfs:
+            p_bills = [b for b in p.bills.all() if b.is_active or b.is_duplicate_conflict]
             unv_count = sum(1 for b in p_bills if b.status != "Verified" or b.is_duplicate_conflict)
             if unv_count > 0:
                 unverified_pdfs.append(
@@ -1277,7 +1293,7 @@ def _summarize_bills(
                 excluded_links.append(
                     {
                         "label": f"Fix Review: EST #{bill.bill_number}",
-                        "url": f"/review/?mode=single&bill_id={bill.id}",
+                        "url": f"/review/?mode=single&batch_id={bill.batch_id}&pdf_id={bill.uploaded_pdf_id}&bill_id={bill.id}",
                     }
                 )
             elif bp.is_pending:
