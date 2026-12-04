@@ -13,7 +13,10 @@ from bills.services.indian_numbers import financial_year_for_date, parse_indian_
 PARSER_VERSION = "v1"
 
 _EST_NO_RE = re.compile(r"EST\.?\s*No\.?\s*[:\-]?\s*([A-Za-z0-9/\-]+)", re.IGNORECASE)
+_CR_NOTE_NO_RE = re.compile(r"(?:Cr\.?\s*Note|Credit\s*Note)\s*No\.?\s*[:\-]?\s*([A-Za-z0-9/\-]+)", re.IGNORECASE)
 _DATED_RE = re.compile(r"Dated\s*[:\-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})", re.IGNORECASE)
+_CR_NOTE_DATE_RE = re.compile(r"(?:Cr\.?\s*Note|Credit\s*Note)\s*Date\s*[:\-]?\s*(\d{2}[-/]\d{2}[-/]\d{4})", re.IGNORECASE)
+_ORG_INV_RE = re.compile(r"Org\.?\s*Inv\.?\s*(?:No\.?|Date)\s*[:\-]?\s*[A-Za-z0-9/\-]+", re.IGNORECASE)
 _MOBILE_RE = re.compile(r"(?:Mob(?:ile)?|Ph(?:one)?|Tel)?\s*[:\-]?\s*(\b[6-9]\d{9}\b)", re.IGNORECASE)
 _FREIGHT_RE = re.compile(
     r"^[^\n\r]*\b(?:Freight(?:\s*(?:&|and)\s*Forwarding)?|Transportation|Transport|Cartage)(?:\s*Charges?)?\b[^\n\r]*?\s([+-]?[\d,]+\.\d{2}|[+-]?[\d,]+)\s*$",
@@ -40,6 +43,10 @@ _ROUND_LESS_RE = re.compile(
     re.IGNORECASE,
 )
 _GRAND_TOTAL_RE = re.compile(
+    r"Grand\s*Total[^\n\r]*?([\d,]+\.\d{2})\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_GRAND_TOTAL_FALLBACK_RE = re.compile(
     r"Grand\s*Total[^\d\n\r]*([\d,]+\.\d{2}|[\d,]+)",
     re.IGNORECASE,
 )
@@ -55,6 +62,11 @@ _DUAL_QTY_RE = re.compile(
 # Item row regex: S.N.(optional dot) | Description | Qty | Unit(optional) | Price | Disc | Amount
 _ITEM_LINE_RE = re.compile(
     r"^\s*(\d{1,3})\.?\s+(.+?)\s+(\d[\d,]*(?:\.\d+)?)\s*(?:(Pcs\.?|PCS|Nos\.?|Sq\.?\s*Ft\.?|SQ\s*FT|Sheet|Sheets|Kg|Mtr)\s+)?([\d,]+\.\d{2})\s+([\d,]+\.\d{2}|0(?:\.00)?)\s+([\d,]+\.\d{2})\s*$",
+    re.IGNORECASE,
+)
+# Credit Note row regex: S.N. | Description | HSN(optional) | Qty | Unit(optional) | List Price | Discount % | Price | Amount
+_CR_ITEM_LINE_RE = re.compile(
+    r"^\s*(\d{1,3})\.?\s+(.+?)\s+(?:\d{4,8}\s+)?(\d[\d,]*(?:\.\d+)?)\s*(?:(Pcs\.?|PCS|Nos\.?|Sq\.?\s*Ft\.?|SQ\s*FT|Sheet|Sheets|Kg|Mtr)\s+)?([\d,]+\.\d{2})\s+([\d,]+\.\d{2}|0(?:\.00)?)\s*%\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s*$",
     re.IGNORECASE,
 )
 
@@ -133,7 +145,7 @@ def _classify_page(text: str) -> str:
     if len(stripped) < 30:
         return "scanned_or_unknown"
     upper = stripped.upper()
-    has_est_header = bool(_EST_NO_RE.search(stripped))
+    has_est_header = bool(_EST_NO_RE.search(stripped) or _CR_NOTE_NO_RE.search(stripped))
     is_ledger = (
         "ACCOUNT LEDGER" in upper
         or ("PREVIOUS BAL" in upper and "CURRENT BAL" in upper and not has_est_header)
@@ -149,7 +161,7 @@ def _classify_page(text: str) -> str:
         or "FREIGHT & FORWARDING" in upper
         or "TRANSPORTATION" in upper
         or "TRANSPORT CHARGE" in upper
-        or any(_ITEM_LINE_RE.match(ln) for ln in stripped.splitlines())
+        or any(_ITEM_LINE_RE.match(ln) or _CR_ITEM_LINE_RE.match(ln) for ln in stripped.splitlines())
     ):
         return "continuation"
     return "scanned_or_unknown"
@@ -194,8 +206,11 @@ def _extract_customer_details(lines: list[str]) -> tuple[str, str, str]:
         upper = s.upper()
         if "CUSTOMER DETAILS" in upper or "PARTY DETAILS" in upper:
             in_customer = True
-            after = re.sub(r"Customer\s*Details\s*[:\-]?", "", s, flags=re.IGNORECASE)
-            after = _EST_NO_RE.sub("", after).strip()
+            after = re.sub(r"(?:Customer|Party)\s*Details\s*[:\-]?", "", s, flags=re.IGNORECASE)
+            after = _EST_NO_RE.sub("", after)
+            after = _CR_NOTE_NO_RE.sub("", after)
+            after = _CR_NOTE_DATE_RE.sub("", after)
+            after = _ORG_INV_RE.sub("", after).strip()
             if after:
                 if not name:
                     name = after
@@ -206,8 +221,11 @@ def _extract_customer_details(lines: list[str]) -> tuple[str, str, str]:
             if any(k in upper for k in ("S.N.", "SR.", "DESCRIPTION", "QTY")):
                 break
             cleaned = _EST_NO_RE.sub("", s)
-            cleaned = _DATED_RE.sub("", cleaned).strip()
-            if not cleaned:
+            cleaned = _CR_NOTE_NO_RE.sub("", cleaned)
+            cleaned = _DATED_RE.sub("", cleaned)
+            cleaned = _CR_NOTE_DATE_RE.sub("", cleaned)
+            cleaned = _ORG_INV_RE.sub("", cleaned).strip()
+            if not cleaned or re.match(r"^GSTIN\s*/?\s*UIN\s*[:\-]?$", cleaned, re.IGNORECASE):
                 continue
             mob_m = _MOBILE_RE.search(cleaned)
             if mob_m:
@@ -249,20 +267,33 @@ def _extract_lines_and_footer(text: str, bill: ParsedBill) -> None:
                 "GRAND TOTAL",
                 "PREVIOUS BAL",
                 "CURRENT BAL",
+                "TAX RATE",
+                "TAXABLE AMT",
             )
         ):
             in_items = False
 
         m = _ITEM_LINE_RE.match(s)
-        if m:
+        cr_m = None if m else _CR_ITEM_LINE_RE.match(s)
+        if m or cr_m:
             in_items = True
-            serial = int(m.group(1))
-            desc = m.group(2).strip()
-            qty = parse_indian_decimal(m.group(3)) or Decimal("0")
-            unit = (m.group(4) or "Pcs.").strip()
-            price = parse_indian_decimal(m.group(5)) or Decimal("0.00")
-            disc = parse_indian_decimal(m.group(6)) or Decimal("0.00")
-            amt = parse_indian_decimal(m.group(7)) or Decimal("0.00")
+            if m:
+                serial = int(m.group(1))
+                desc = m.group(2).strip()
+                qty = parse_indian_decimal(m.group(3)) or Decimal("0")
+                unit = (m.group(4) or "Pcs.").strip()
+                price = parse_indian_decimal(m.group(5)) or Decimal("0.00")
+                disc = parse_indian_decimal(m.group(6)) or Decimal("0.00")
+                amt = parse_indian_decimal(m.group(7)) or Decimal("0.00")
+            else:
+                assert cr_m is not None
+                serial = int(cr_m.group(1))
+                desc = cr_m.group(2).strip()
+                qty = parse_indian_decimal(cr_m.group(3)) or Decimal("0")
+                unit = (cr_m.group(4) or "Pcs.").strip()
+                disc = parse_indian_decimal(cr_m.group(6)) or Decimal("0.00")
+                price = parse_indian_decimal(cr_m.group(7)) or Decimal("0.00")
+                amt = parse_indian_decimal(cr_m.group(8)) or Decimal("0.00")
             if _TRANSPORT_LINE_RE.match(desc):
                 bill.freight_charged = quantize_money(bill.freight_charged + quantize_money(amt))
                 last_line = None
@@ -297,7 +328,7 @@ def _extract_lines_and_footer(text: str, bill: ParsedBill) -> None:
                 bill.parse_warnings.append(f"Unparsed item row on page {bill.source_pages[-1]}: {s}")
 
     non_item_text = "\n".join(
-        ln for ln in raw_lines if not _ITEM_LINE_RE.match(ln.strip())
+        ln for ln in raw_lines if not (_ITEM_LINE_RE.match(ln.strip()) or _CR_ITEM_LINE_RE.match(ln.strip()))
     )
     for f_m in _FREIGHT_RE.finditer(non_item_text):
         val = parse_indian_decimal(f_m.group(1))
@@ -328,7 +359,7 @@ def _extract_lines_and_footer(text: str, bill: ParsedBill) -> None:
         if val is not None:
             bill.round_off = quantize_money(-abs(val))
 
-    gt_m = _GRAND_TOTAL_RE.search(text)
+    gt_m = _GRAND_TOTAL_RE.search(text) or _GRAND_TOTAL_FALLBACK_RE.search(text)
     if gt_m:
         val = parse_indian_decimal(gt_m.group(1))
         if val is not None:
@@ -371,8 +402,8 @@ def parse_pdf_file(pdf_path: Path) -> ParsedPdfResult:
                 continue
 
             if page_type == "bill":
-                est_m = _EST_NO_RE.search(text)
-                dated_m = _DATED_RE.search(text)
+                est_m = _EST_NO_RE.search(text) or _CR_NOTE_NO_RE.search(text)
+                dated_m = _DATED_RE.search(text) or _CR_NOTE_DATE_RE.search(text)
                 bill_no = est_m.group(1).strip() if est_m else f"UNKNOWN-P{idx}"
                 bill_date = _parse_dd_mm_yyyy(dated_m.group(1)) if dated_m else None
                 fy = financial_year_for_date(bill_date) if bill_date else "Unknown"

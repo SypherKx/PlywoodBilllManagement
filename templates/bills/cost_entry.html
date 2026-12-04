@@ -14,8 +14,8 @@
     Next: Profit Statement &rarr;
   </a>
   {% else %}
-  <a href="{% url 'upload_page' %}" class="btn-outline text-xs sm:text-sm bg-white/90">
-    &larr; Back to Upload
+  <a href="{% if selected_pdf and selected_pdf.is_return %}{% url 'returns_page' %}{% else %}{% url 'upload_page' %}{% endif %}" class="btn-outline text-xs sm:text-sm bg-white/90">
+    &larr; {% if selected_pdf and selected_pdf.is_return %}Back to Returns{% else %}Back to Upload{% endif %}
   </a>
   {% endif %}
 </div>
@@ -48,8 +48,8 @@
     </div>
     {% else %}
     <div class="flex items-center gap-2 shrink-0">
-      <a href="{% url 'upload_page' %}" class="btn-outline text-xs sm:text-sm">
-        &larr; Upload More Bills
+      <a href="{% if selected_pdf and selected_pdf.is_return %}{% url 'returns_page' %}{% else %}{% url 'upload_page' %}{% endif %}" class="btn-outline text-xs sm:text-sm">
+        &larr; {% if selected_pdf and selected_pdf.is_return %}Upload More Return Bills{% else %}Upload More Bills{% endif %}
       </a>
     </div>
     {% endif %}
@@ -293,6 +293,16 @@
               </div>
             </div>
           </div>
+          {% empty %}
+          <div class="p-4 rounded-[8px] bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+            <p class="font-bold">No item rows could be automatically extracted from this page.</p>
+            {% if card.bill.review_reasons %}
+              {% for reason in card.bill.review_reasons %}
+                <p>&bull; {{ reason }}</p>
+              {% endfor %}
+            {% endif %}
+            <p class="text-muted">Master Admin can inspect the PDF page image in Review Bills.</p>
+          </div>
           {% endfor %}
         </div>
 
@@ -360,8 +370,8 @@
       </p>
     </div>
     <div class="flex items-center gap-2 shrink-0">
-      <a href="{% url 'upload_page' %}" class="px-5 py-3 rounded-[8px] {% if all_costs_entered %}bg-white text-forest hover:bg-mint-50{% else %}btn-primary{% endif %} font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow">
-        &larr; Done &mdash; Back to Upload
+      <a href="{% if selected_pdf and selected_pdf.is_return %}{% url 'returns_page' %}{% else %}{% url 'upload_page' %}{% endif %}" class="px-5 py-3 rounded-[8px] {% if all_costs_entered %}bg-white text-forest hover:bg-mint-50{% else %}btn-primary{% endif %} font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow">
+        &larr; Done &mdash; {% if selected_pdf and selected_pdf.is_return %}Back to Returns{% else %}Back to Upload{% endif %}
       </a>
     </div>
   </div>
