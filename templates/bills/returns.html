@@ -156,10 +156,7 @@
     var listEl = document.getElementById('return-upload-list');
     if (!dropzone || !input) return;
 
-    function getCsrf() {
-      var m = document.cookie.match(/csrftoken=([^;]+)/);
-      return m ? decodeURIComponent(m[1]) : '';
-    }
+    var csrfToken = '{{ csrf_token }}';
 
     async function uploadFiles(files) {
       for (var i = 0; i < files.length; i++) {
@@ -174,7 +171,7 @@
         try {
           var resp = await fetch('{% url "upload_return_pdf" %}', {
             method: 'POST',
-            headers: { 'X-CSRFToken': getCsrf(), 'X-Requested-With': 'XMLHttpRequest' },
+            headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
             body: fd
           });
           var data = await resp.json();
